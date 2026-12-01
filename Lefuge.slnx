@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Lefuge.App/Lefuge.App.csproj" />
+    <Project Path="src/Lefuge.Core/Lefuge.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Lefuge.Core.Tests/Lefuge.Core.Tests.csproj" />
+  </Folder>
+</Solution>
