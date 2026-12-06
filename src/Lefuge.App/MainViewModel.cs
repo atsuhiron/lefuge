@@ -42,6 +42,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings = settings;
         _settingsPath = settingsPath;
         _useNvenc = settings.UseNvenc;
+        _isFolderMode = settings.IsFolderMode;
     }
 
     public IReadOnlyList<RotationOption> RotationOptions => RotationOption.All;
@@ -71,7 +72,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CopyCommandCommand))]
     private string _commandPreview = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsBatchRunning))]
     private bool _isRunning;
 
     [ObservableProperty] private bool _isProbing;
@@ -104,11 +105,25 @@ public sealed partial class MainViewModel : ObservableObject
         else FfmpegPath = path; // triggers CheckFfmpegAsync
     }
 
-    public void OpenFile(string path) => InputPath = path;
+    /// <summary>Opens a video file, or a folder in folder mode (command line or drag &amp; drop).</summary>
+    public void OpenPath(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            IsFolderMode = true;
+            SetInputFolder(path);
+        }
+        else
+        {
+            IsFolderMode = false;
+            InputPath = path;
+        }
+    }
 
     public void SaveSettings()
     {
         _settings.UseNvenc = UseNvenc;
+        _settings.IsFolderMode = IsFolderMode;
         if (File.Exists(FfmpegPath)) _settings.FfmpegPath = FfmpegPath;
         _settings.Save(_settingsPath);
     }
@@ -169,10 +184,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool HasCompletedOutput() => CompletedOutputPath is not null;
 
-    private bool CanRun() => _runnableOptions is not null && !IsRunning;
+    private bool CanRun() => !IsRunning && (IsFolderMode ? _batchTemplate is not null : _runnableOptions is not null);
 
     [RelayCommand(CanExecute = nameof(CanRun), IncludeCancelCommand = true)]
-    private async Task RunAsync(CancellationToken token)
+    private Task RunAsync(CancellationToken token) => IsFolderMode ? RunBatchAsync(token) : RunFileAsync(token);
+
+    private async Task RunFileAsync(CancellationToken token)
     {
         if (_runnableOptions is not { } options) return;
 
@@ -330,6 +347,15 @@ public sealed partial class MainViewModel : ObservableObject
     private void Refresh()
     {
         var errors = new List<string>();
+        var template = BuildTemplate(errors);
+        if (IsFolderMode) RefreshFolder(template, errors);
+        else RefreshFile(template, errors);
+        RunCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>The settings shared by both modes (cut, FPS, rotation, encoder), without paths.</summary>
+    private ConvertOptions BuildTemplate(List<string> errors)
+    {
         var start = ParseTime(StartText, "開始時刻", errors);
         var end = ParseTime(EndText, "終了時刻", errors);
 
@@ -340,16 +366,21 @@ public sealed partial class MainViewModel : ObservableObject
             else errors.Add("FPS には 0 より大きい数（例: 30、59.94、30000/1001）を入れてください。");
         }
 
-        var options = new ConvertOptions
+        return new ConvertOptions
         {
-            InputPath = InputPath.Trim(),
-            OutputPath = OutputPath.Trim(),
+            InputPath = "",
+            OutputPath = "",
             Start = start,
             End = end,
             FrameRate = frameRate,
             Rotation = SelectedRotation,
             UseNvenc = UseNvenc && IsNvencAvailable,
         };
+    }
+
+    private void RefreshFile(ConvertOptions template, List<string> errors)
+    {
+        var options = template with { InputPath = InputPath.Trim(), OutputPath = OutputPath.Trim() };
         errors.AddRange(ConvertOptionsValidator.Validate(options, _media));
 
         CommandPreview = options.InputPath.Length > 0 && options.OutputPath.Length > 0
@@ -361,7 +392,6 @@ public sealed partial class MainViewModel : ObservableObject
 
         // Before a file is chosen the info line already says what to do; don't show errors yet.
         ValidationMessage = options.InputPath.Length == 0 ? "" : string.Join(Environment.NewLine, errors.Distinct());
-        RunCommand.NotifyCanExecuteChanged();
     }
 
     private static TimeSpan? ParseTime(string text, string label, List<string> errors)
@@ -401,12 +431,21 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!IsRunning) return;
 
-        var text = new StringBuilder("変換中… ");
+        var (fraction, text) = DescribeProgress(p, expected);
+        if (fraction is { } f) ProgressPercent = f * 100;
+        StatusText = "変換中… " + text;
+    }
+
+    /// <summary>"45% ・ 残り約 0:12 ・ 2.1x", plus how far along (0–1) when the output length is known.</summary>
+    private static (double? Fraction, string Text) DescribeProgress(FfmpegProgress p, TimeSpan? expected)
+    {
+        var text = new StringBuilder();
+        double? fraction = null;
         if (expected is { } total)
         {
-            var percent = Math.Clamp(p.OutTime / total * 100, 0, 100);
-            ProgressPercent = percent;
-            text.Append($"{percent:0}%");
+            var f = Math.Clamp(p.OutTime / total, 0, 1);
+            fraction = f;
+            text.Append($"{f * 100:0}%");
             if (p.Speed is > 0 and var speed)
             {
                 var remaining = (total - p.OutTime) / speed;
@@ -419,7 +458,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         if (p.Speed is > 0 and var s) text.Append($" ・ {s:0.##}x");
-        StatusText = text.ToString();
+        return (fraction, text.ToString());
     }
 
     private void AppendLog(string line)

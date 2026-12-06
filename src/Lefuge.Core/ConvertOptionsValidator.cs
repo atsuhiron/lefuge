@@ -20,12 +20,12 @@ public static class ConvertOptionsValidator
             if (!string.Equals(Path.GetExtension(options.OutputPath), ".mp4", StringComparison.OrdinalIgnoreCase))
                 errors.Add("出力ファイルの拡張子は .mp4 にしてください。");
 
-            if (!string.IsNullOrWhiteSpace(options.InputPath) && SamePath(options.InputPath, options.OutputPath))
+            if (!string.IsNullOrWhiteSpace(options.InputPath) && PathCompare.SameLocation(options.InputPath, options.OutputPath))
                 errors.Add("出力ファイルが入力ファイルと同じです。別の名前にしてください。");
         }
 
-        if (options.Start is { } start && options.End is { } end && start >= end)
-            errors.Add("終了時刻は開始時刻より後にしてください。");
+        if (CheckCutOrder(options) is { } cutError)
+            errors.Add(cutError);
 
         if (media?.Duration is { } duration)
         {
@@ -38,15 +38,9 @@ public static class ConvertOptionsValidator
         return errors;
     }
 
-    private static bool SamePath(string a, string b)
-    {
-        try
-        {
-            return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        }
-    }
+    /// <summary>The error message when the cut ends before it starts; otherwise null.</summary>
+    internal static string? CheckCutOrder(ConvertOptions options) =>
+        options.Start is { } start && options.End is { } end && start >= end
+            ? "終了時刻は開始時刻より後にしてください。"
+            : null;
 }

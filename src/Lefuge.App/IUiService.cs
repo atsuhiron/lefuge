@@ -12,10 +12,17 @@ public interface IUiService
     string? PickInputFile(string? initialDirectory);
     string? PickOutputFile(string? initialPath);
     string? PickFfmpegExe(string? initialPath);
+    string? PickFolder(string title, string? initialDirectory);
     bool Confirm(string message);
+
+    /// <summary>はい → true, いいえ → false, キャンセル → null.</summary>
+    bool? AskYesNoCancel(string message);
     void ShowError(string message);
     void CopyToClipboard(string text);
     void RevealInExplorer(string path);
+
+    /// <summary>Returns null on success, otherwise a short reason.</summary>
+    string? MoveToRecycleBin(string path);
 }
 
 public sealed class WpfUiService(Window owner) : IUiService
@@ -65,8 +72,23 @@ public sealed class WpfUiService(Window owner) : IUiService
         return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
     }
 
+    public string? PickFolder(string title, string? initialDirectory)
+    {
+        var dialog = new OpenFolderDialog { Title = title };
+        if (Directory.Exists(initialDirectory)) dialog.InitialDirectory = initialDirectory;
+        return dialog.ShowDialog(owner) == true ? dialog.FolderName : null;
+    }
+
     public bool Confirm(string message) =>
         MessageBox.Show(owner, message, Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    public bool? AskYesNoCancel(string message) =>
+        MessageBox.Show(owner, message, Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) switch
+        {
+            MessageBoxResult.Yes => true,
+            MessageBoxResult.No => false,
+            _ => null,
+        };
 
     public void ShowError(string message) =>
         MessageBox.Show(owner, message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
@@ -85,4 +107,7 @@ public sealed class WpfUiService(Window owner) : IUiService
 
     public void RevealInExplorer(string path) =>
         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false });
+
+    public string? MoveToRecycleBin(string path) =>
+        RecycleBin.MoveToRecycleBin(path, new System.Windows.Interop.WindowInteropHelper(owner).Handle);
 }

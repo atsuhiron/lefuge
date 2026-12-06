@@ -1,4 +1,4 @@
-﻿<Window x:Class="Lefuge.App.MainWindow"
+<Window x:Class="Lefuge.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -50,18 +50,45 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel>
                 <StackPanel IsEnabled="{Binding IsIdle}">
+                    <!-- Mode -->
+                    <StackPanel Orientation="Horizontal" Margin="2,0,0,10">
+                        <RadioButton GroupName="Mode" Content="ファイルを 1 つ変換" IsChecked="{Binding IsFileMode}"
+                                     AutomationProperties.AutomationId="FileModeRadio" />
+                        <RadioButton GroupName="Mode" Content="フォルダ内の .mp4 をまとめて変換" IsChecked="{Binding IsFolderMode}"
+                                     AutomationProperties.AutomationId="FolderModeRadio" Margin="24,0,0,0" />
+                    </StackPanel>
+
                     <!-- Input -->
                     <GroupBox Header="入力">
                         <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox Text="{Binding InputPath, Mode=OneWay}" IsReadOnly="True" />
-                                <Button Grid.Column="1" Content="参照…" Command="{Binding BrowseInputCommand}" Margin="8,0,0,0" />
-                            </Grid>
-                            <TextBlock Text="{Binding MediaInfoText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                            <StackPanel Visibility="{Binding IsFileMode, Converter={StaticResource BoolToVisibility}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Text="{Binding InputPath, Mode=OneWay}" IsReadOnly="True" />
+                                    <Button Grid.Column="1" Content="参照…" Command="{Binding BrowseInputCommand}" Margin="8,0,0,0" />
+                                </Grid>
+                                <TextBlock Text="{Binding MediaInfoText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="フォルダ" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding InputFolder, Mode=OneWay}" IsReadOnly="True"
+                                             AutomationProperties.AutomationId="InputFolderBox" />
+                                    <Button Grid.Column="2" Content="参照…" Command="{Binding BrowseInputFolderCommand}" Margin="8,0,0,0"
+                                            AutomationProperties.AutomationId="BrowseInputFolderButton" />
+                                </Grid>
+                                <TextBlock Text="{Binding FolderInfoText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="FolderInfoText" />
+                            </StackPanel>
                         </StackPanel>
                     </GroupBox>
 
@@ -77,17 +104,21 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBlock Text="開始" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBox Grid.Column="1" Text="{Binding StartText, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Grid.Column="1" Text="{Binding StartText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="StartBox" />
                             <TextBlock Grid.Column="2" Text="空欄なら先頭から" Style="{StaticResource Hint}" Margin="8,0,0,0" />
 
                             <TextBlock Grid.Row="1" Text="終了" VerticalAlignment="Center" Margin="0,6,8,0" />
-                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EndText, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,0" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EndText, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,0" AutomationProperties.AutomationId="EndBox" />
                             <TextBlock Grid.Row="1" Grid.Column="2" Text="空欄なら最後まで" Style="{StaticResource Hint}" Margin="8,6,0,0" />
 
                             <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Margin="0,6,0,0"
                                        Text="書き方: 00:01:23.500（時:分:秒）、01:23.5（分:秒）、83.5（秒）" />
+                            <TextBlock Grid.Row="3" Grid.ColumnSpan="3" Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                       Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}"
+                                       Text="全ファイルに同じ時刻を使います。終了時刻より短い動画は最後まで、開始時刻より短い動画はスキップします。" />
                         </Grid>
                     </GroupBox>
 
@@ -100,7 +131,7 @@
                                 </TextBlock>
                             </RadioButton>
                             <RadioButton GroupName="Fps" Content="指定:" IsChecked="{Binding UseCustomFrameRate}" VerticalAlignment="Center" Margin="24,0,6,0" />
-                            <TextBox Width="90" Text="{Binding FrameRateText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding UseCustomFrameRate}" />
+                            <TextBox Width="90" Text="{Binding FrameRateText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding UseCustomFrameRate}" AutomationProperties.AutomationId="FpsBox" />
                             <TextBlock Text="fps（例: 30、59.94）" Style="{StaticResource Hint}" Margin="6,0,0,0" />
                         </StackPanel>
                     </GroupBox>
@@ -127,14 +158,53 @@
 
                     <!-- Output -->
                     <GroupBox Header="出力">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox Text="{Binding OutputPath, UpdateSourceTrigger=PropertyChanged}" />
-                            <Button Grid.Column="1" Content="参照…" Command="{Binding BrowseOutputCommand}" Margin="8,0,0,0" />
-                        </Grid>
+                        <StackPanel>
+                            <Grid Visibility="{Binding IsFileMode, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding OutputPath, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="1" Content="参照…" Command="{Binding BrowseOutputCommand}" Margin="8,0,0,0" />
+                            </Grid>
+
+                            <StackPanel Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="フォルダ" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding OutputFolder, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.AutomationId="OutputFolderBox" />
+                                    <Button Grid.Column="2" Content="参照…" Command="{Binding BrowseOutputFolderCommand}" Margin="8,0,0,0" />
+                                </Grid>
+                                <TextBlock Text="入力と同じファイル名で保存します。フォルダが無ければ作ります。" Style="{StaticResource Hint}" Margin="0,6,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="変換に成功した元のファイルは" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <ComboBox Width="330" ItemsSource="{Binding DisposalOptions}" DisplayMemberPath="Label"
+                                              SelectedValuePath="Value" SelectedValue="{Binding SelectedDisposal}"
+                                              AutomationProperties.AutomationId="DisposalCombo" />
+                                </StackPanel>
+                                <Grid Margin="0,6,0,0" Visibility="{Binding IsMoveToFolder, Converter={StaticResource BoolToVisibility}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="移動先" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding MoveFolder, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.AutomationId="MoveFolderBox" />
+                                    <Button Grid.Column="2" Content="参照…" Command="{Binding BrowseMoveFolderCommand}" Margin="8,0,0,0" />
+                                </Grid>
+                                <StackPanel Visibility="{Binding IsDisposingSources, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding DisposalHint}" Style="{StaticResource Hint}" Margin="0,4,0,0" />
+                                    <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
+                                               Text="出力ファイルを読み直して長さを確かめてから行います。この設定はアプリを閉じると「残す」に戻ります。" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
                     </GroupBox>
                 </StackPanel>
 
@@ -144,7 +214,11 @@
                 <!-- Run -->
                 <StackPanel Orientation="Horizontal">
                     <Button Content="変換開始" Command="{Binding RunCommand}" FontWeight="SemiBold" MinWidth="120" />
-                    <Button Content="キャンセル" Command="{Binding RunCancelCommand}" Margin="8,0,0,0"
+                    <Button Content="{Binding StopAfterCurrentLabel}" Command="{Binding ToggleStopAfterCurrentCommand}" Margin="8,0,0,0"
+                            AutomationProperties.AutomationId="StopAfterCurrentButton"
+                            ToolTip="変換中のファイルは最後まで仕上げて保存し、残りのファイルは変換しません。"
+                            Visibility="{Binding IsBatchRunning, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Content="キャンセル" ToolTip="すぐに中止します。変換中のファイルは削除します。" Command="{Binding RunCancelCommand}" Margin="8,0,0,0"
                             Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="フォルダを開く" Command="{Binding ShowInFolderCommand}" Margin="8,0,0,0"
                             Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVisibility}}" />
@@ -152,8 +226,45 @@
                 <ProgressBar Height="18" Margin="0,10,0,0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}" />
                 <TextBlock Text="{Binding StatusText}" Margin="0,4,0,10" TextWrapping="Wrap" />
 
+                <!-- Folder mode: one row per file with its result -->
+                <ListView ItemsSource="{Binding BatchItems}" MinHeight="60" MaxHeight="230" Margin="0,0,0,10"
+                          Foreground="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"
+                          AutomationProperties.AutomationId="BatchList"
+                          Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="ファイル名" Width="330" DisplayMemberBinding="{Binding FileName}" />
+                            <GridViewColumn Header="状態" Width="330">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="local:BatchItem">
+                                        <TextBlock Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding State}" Value="Failed">
+                                                            <Setter Property="Foreground" Value="#C62828" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="Done">
+                                                            <Setter Property="Foreground" Value="#2E7D32" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="Running">
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+
                 <Expander Header="実行するコマンド" Margin="0,0,0,6">
                     <DockPanel Margin="0,6,0,0">
+                        <TextBlock DockPanel.Dock="Top" Text="1 つ目のファイルの例です。他のファイルも入力と出力だけが変わります。" Style="{StaticResource Hint}" Margin="0,0,0,4"
+                                   Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}" />
                         <Button DockPanel.Dock="Right" Content="コピー" Command="{Binding CopyCommandCommand}" VerticalAlignment="Top" Margin="8,0,0,0" />
                         <TextBox Text="{Binding CommandPreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" />
                     </DockPanel>

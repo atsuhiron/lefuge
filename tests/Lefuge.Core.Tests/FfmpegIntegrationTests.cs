@@ -70,6 +70,49 @@ public sealed class FfmpegIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Batch_converts_each_file_under_the_same_name()
+    {
+        if (_ffmpeg is null) return;
+        var inputFolder = Directory.CreateDirectory(Path.Combine(_dir, "in")).FullName;
+        var outputFolder = Path.Combine(_dir, "out");
+        Directory.CreateDirectory(outputFolder);
+        await CreateSourceAsync(5, @"in\long 動画.mp4");
+        await CreateSourceAsync(2, @"in\short.mp4");
+        await CreateSourceAsync(1, @"in\tiny.mp4");
+
+        // 1–3 s of every file: the 2 s file is cut to its end and the 1 s file is skipped.
+        var template = new ConvertOptions
+        {
+            InputPath = "", OutputPath = "",
+            Start = TimeSpan.FromSeconds(1), End = TimeSpan.FromSeconds(3), Rotation = Rotation.Rotate180,
+        };
+        var files = BatchPlanner.FindInputFiles(inputFolder);
+        Assert.Empty(BatchPlanner.Validate(inputFolder, outputFolder, template, files.Count));
+
+        var skipped = new List<string>();
+        foreach (var file in files)
+        {
+            var media = await FfmpegTools.ProbeAsync(Ffprobe, file);
+            if (!BatchPlanner.TryCreateOptions(template, file, outputFolder, media, out var options, out _))
+            {
+                skipped.Add(Path.GetFileName(file));
+                continue;
+            }
+            var result = await new FfmpegRunner(_ffmpeg).RunAsync(FfmpegCommandBuilder.Build(options));
+            Assert.True(result.Succeeded, result.ErrorTail);
+        }
+
+        Assert.Equal(["tiny.mp4"], skipped);
+        Assert.Equal(["long 動画.mp4", "short.mp4"],
+            Directory.GetFiles(outputFolder).Select(Path.GetFileName).Order());
+        var longInfo = await FfmpegTools.ProbeAsync(Ffprobe, Path.Combine(outputFolder, "long 動画.mp4"));
+        var shortInfo = await FfmpegTools.ProbeAsync(Ffprobe, Path.Combine(outputFolder, "short.mp4"));
+        Assert.InRange(longInfo.Duration!.Value.TotalSeconds, 1.9, 2.15);
+        Assert.InRange(shortInfo.Duration!.Value.TotalSeconds, 0.9, 1.15);
+        Assert.Equal(640, shortInfo.Width);
+    }
+
+    [Fact]
     public async Task Probe_reads_source()
     {
         if (_ffmpeg is null) return;

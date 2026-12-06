@@ -19,9 +19,9 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             _vm.Initialize();
-            // Lefuge.App.exe <video> (e.g. a file dropped onto the exe or "Send to").
+            // Lefuge.App.exe <video or folder> (e.g. dropped onto the exe or "Send to").
             var args = Environment.GetCommandLineArgs();
-            if (args.Length > 1 && File.Exists(args[1])) _vm.OpenFile(args[1]);
+            if (args.Length > 1 && Exists(args[1])) _vm.OpenPath(Path.GetFullPath(args[1]));
         };
     }
 
@@ -53,18 +53,21 @@ public partial class MainWindow : Window
 
     private void Window_PreviewDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = _vm.IsIdle && GetDroppedFile(e) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = _vm.IsIdle && GetDroppedPath(e) is not null ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
+    /// <summary>A file opens in single-file mode, a folder in folder mode.</summary>
     private void Window_PreviewDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (_vm.IsIdle && GetDroppedFile(e) is { } path) _vm.OpenFile(path);
+        if (_vm.IsIdle && GetDroppedPath(e) is { } path) _vm.OpenPath(path);
     }
 
-    private static string? GetDroppedFile(DragEventArgs e) =>
-        e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files && File.Exists(files[0]) ? files[0] : null;
+    private static string? GetDroppedPath(DragEventArgs e) =>
+        e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths && Exists(paths[0]) ? paths[0] : null;
+
+    private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
     private void LogBox_TextChanged(object sender, TextChangedEventArgs e) => ((TextBox)sender).ScrollToEnd();
 }

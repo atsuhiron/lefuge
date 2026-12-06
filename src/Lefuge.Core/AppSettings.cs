@@ -9,6 +9,11 @@ public sealed class AppSettings
     public bool UseNvenc { get; set; }
     public string? LastInputDirectory { get; set; }
 
+    /// <summary>The window opens in folder (batch) mode.</summary>
+    public bool IsFolderMode { get; set; }
+    public string? LastInputFolder { get; set; }
+    public string? LastOutputFolder { get; set; }
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static string DefaultPath =>
