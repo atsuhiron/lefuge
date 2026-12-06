@@ -38,6 +38,16 @@ public static class ConvertOptionsValidator
         return errors;
     }
 
+    /// <summary>The error message when the chosen encoder does not work with this ffmpeg; otherwise null.</summary>
+    public static string? CheckEncoder(ConvertOptions options, IReadOnlySet<string> workingEncoders)
+    {
+        var encoder = FfmpegCommandBuilder.GetVideoEncoder(options.VideoCodec, options.UseNvenc);
+        if (workingEncoders.Contains(encoder)) return null;
+        return encoder == "libsvtav1"
+            ? "この ffmpeg には AV1 の CPU エンコーダー（libsvtav1）が入っていません。H.264 を選ぶか、libsvtav1 入りの ffmpeg を指定してください。"
+            : $"この ffmpeg では {encoder} エンコーダーが使えません。別の ffmpeg を指定してください。";
+    }
+
     /// <summary>The error message when the cut ends before it starts; otherwise null.</summary>
     internal static string? CheckCutOrder(ConvertOptions options) =>
         options.Start is { } start && options.End is { } end && start >= end

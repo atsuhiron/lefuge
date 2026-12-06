@@ -73,9 +73,38 @@ public class CommandBuilderTests
     public void Nvenc_uses_constant_quality()
     {
         var cmd = Build(Options() with { UseNvenc = true });
-        Assert.Contains("-c:v h264_nvenc -preset p5 -rc vbr -cq 23 -b:v 0 ", cmd);
+        Assert.Contains("-c:v h264_nvenc -preset p5 -rc vbr -cq 23 -b:v 0 -pix_fmt yuv420p ", cmd);
         Assert.DoesNotContain("libx264", cmd);
     }
+
+    [Fact]
+    public void Av1_on_cpu_uses_svt_av1()
+    {
+        var cmd = Build(Options() with { VideoCodec = VideoCodec.Av1 });
+        Assert.Contains("-c:v libsvtav1 -preset 8 -crf 32 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart ", cmd);
+        Assert.DoesNotContain("nvenc", cmd);
+    }
+
+    [Fact]
+    public void Av1_with_nvenc_uses_av1_nvenc()
+    {
+        var cmd = Build(Options() with { VideoCodec = VideoCodec.Av1, UseNvenc = true });
+        Assert.Contains("-c:v av1_nvenc -preset p5 -rc vbr -cq 32 -b:v 0 -pix_fmt yuv420p ", cmd);
+        Assert.DoesNotContain("h264_nvenc", cmd);
+        Assert.DoesNotContain("libsvtav1", cmd);
+    }
+
+    [Theory]
+    [InlineData(VideoCodec.H264, false, "libx264")]
+    [InlineData(VideoCodec.H264, true, "h264_nvenc")]
+    [InlineData(VideoCodec.Av1, false, "libsvtav1")]
+    [InlineData(VideoCodec.Av1, true, "av1_nvenc")]
+    public void Encoder_follows_codec_and_nvenc(VideoCodec codec, bool nvenc, string encoder) =>
+        Assert.Equal(encoder, FfmpegCommandBuilder.GetVideoEncoder(codec, nvenc));
+
+    [Fact]
+    public void App_checks_all_four_encoders() =>
+        Assert.Equal(["libx264", "h264_nvenc", "libsvtav1", "av1_nvenc"], FfmpegTools.AppEncoders);
 }
 
 public class ValidatorTests
@@ -114,6 +143,51 @@ public class ValidatorTests
     {
         var errors = ConvertOptionsValidator.Validate(new ConvertOptions { InputPath = "", OutputPath = "" }, null);
         Assert.Equal(2, errors.Count);
+    }
+
+    [Fact]
+    public void Encoder_missing_from_ffmpeg_is_an_error()
+    {
+        HashSet<string> working = ["libx264", "h264_nvenc"];
+
+        Assert.Null(ConvertOptionsValidator.CheckEncoder(Options(), working));
+        Assert.Null(ConvertOptionsValidator.CheckEncoder(Options() with { UseNvenc = true }, working));
+        Assert.Contains("libsvtav1", ConvertOptionsValidator.CheckEncoder(Options() with { VideoCodec = VideoCodec.Av1 }, working));
+        Assert.Contains("av1_nvenc", ConvertOptionsValidator.CheckEncoder(Options() with { VideoCodec = VideoCodec.Av1, UseNvenc = true }, working));
+    }
+
+    [Fact]
+    public void Settings_store_codec_by_name()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"lefuge-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            Assert.True(new AppSettings { VideoCodec = VideoCodec.Av1, UseNvenc = true }.Save(path));
+            Assert.Contains("\"VideoCodec\": \"Av1\"", File.ReadAllText(path));
+
+            var loaded = AppSettings.Load(path);
+            Assert.Equal(VideoCodec.Av1, loaded.VideoCodec);
+            Assert.True(loaded.UseNvenc);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Old_settings_without_codec_load_as_h264()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"lefuge-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, """{ "FfmpegPath": "C:\\ffmpeg\\ffmpeg.exe", "UseNvenc": true }""");
+            Assert.Equal(VideoCodec.H264, AppSettings.Load(path).VideoCodec);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]

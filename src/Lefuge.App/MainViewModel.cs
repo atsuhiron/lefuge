@@ -36,12 +36,16 @@ public sealed partial class MainViewModel : ObservableObject
     private CancellationTokenSource? _probeCts;
     private int _ffmpegCheckId;
 
+    /// <summary>Encoders that test-encoded successfully with the current ffmpeg; null until checked.</summary>
+    private IReadOnlySet<string>? _workingEncoders;
+
     public MainViewModel(IUiService ui, AppSettings settings, string settingsPath)
     {
         _ui = ui;
         _settings = settings;
         _settingsPath = settingsPath;
         _useNvenc = settings.UseNvenc;
+        _selectedCodec = Enum.IsDefined(settings.VideoCodec) ? settings.VideoCodec : VideoCodec.H264;
         _isFolderMode = settings.IsFolderMode;
     }
 
@@ -58,9 +62,17 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _frameRateText = "30";
     [ObservableProperty] private string _sourceFrameRateText = "";
     [ObservableProperty] private Rotation _selectedRotation;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsH264), nameof(IsAv1), nameof(CodecHint))]
+    private VideoCodec _selectedCodec;
+
     [ObservableProperty] private bool _useNvenc;
     [ObservableProperty] private bool _isNvencAvailable;
-    [ObservableProperty] private string _nvencStatusText = "";
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNvencStatus))]
+    private string _nvencStatusText = "";
+
+    /// <summary>"出力形式: MP4（映像 AV1 / 音声 AAC）・エンコーダー: av1_nvenc（GPU）"</summary>
+    [ObservableProperty] private string _outputFormatText = "";
     [ObservableProperty] private string _outputPath = "";
     [ObservableProperty] private string _ffmpegPath = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasFfmpegStatus))]
@@ -87,6 +99,24 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsIdle => !IsRunning;
     public bool HasValidationMessage => ValidationMessage.Length > 0;
     public bool HasFfmpegStatus => FfmpegStatusText.Length > 0;
+    public bool HasNvencStatus => NvencStatusText.Length > 0;
+
+    /// <summary>The codec radio buttons.</summary>
+    public bool IsH264
+    {
+        get => SelectedCodec == VideoCodec.H264;
+        set { if (value) SelectedCodec = VideoCodec.H264; }
+    }
+
+    public bool IsAv1
+    {
+        get => SelectedCodec == VideoCodec.Av1;
+        set { if (value) SelectedCodec = VideoCodec.Av1; }
+    }
+
+    public string CodecHint => SelectedCodec == VideoCodec.Av1
+        ? "H.264 より小さいファイルになります。再生には AV1 に対応した機器やアプリが必要です（Windows では「AV1 Video Extension」）。CPU でのエンコードは H.264 より時間がかかります。"
+        : "ほとんどの機器やアプリで再生できます。";
 
     /// <summary>The "元のまま" radio button; the inverse of <see cref="UseCustomFrameRate"/>.</summary>
     public bool KeepFrameRate
@@ -123,6 +153,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void SaveSettings()
     {
         _settings.UseNvenc = UseNvenc;
+        _settings.VideoCodec = SelectedCodec;
         _settings.IsFolderMode = IsFolderMode;
         if (File.Exists(FfmpegPath)) _settings.FfmpegPath = FfmpegPath;
         _settings.Save(_settingsPath);
@@ -143,6 +174,12 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnFrameRateTextChanged(string value) => Refresh();
     partial void OnSelectedRotationChanged(Rotation value) => Refresh();
     partial void OnUseNvencChanged(bool value) => Refresh();
+
+    partial void OnSelectedCodecChanged(VideoCodec value)
+    {
+        UpdateNvencStatus();
+        Refresh();
+    }
     partial void OnOutputPathChanged(string value) => Refresh();
     partial void OnFfmpegPathChanged(string value) => _ = CheckFfmpegAsync();
 
@@ -263,28 +300,46 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task CheckFfmpegAsync()
     {
         var id = ++_ffmpegCheckId;
-        IsNvencAvailable = false;
+        _workingEncoders = null;
+        UpdateNvencStatus();
 
         if (!File.Exists(FfmpegPath))
         {
             _ffprobePath = null;
             FfmpegStatusText = "ffmpeg.exe が見つかりません。「変更…」から指定してください。";
-            NvencStatusText = "";
             _ = ProbeAsync();
             return;
         }
 
         _ffprobePath = FfmpegTools.ResolveFfprobe(FfmpegPath);
         FfmpegStatusText = _ffprobePath is null ? "ffprobe.exe が見つかりません。ffmpeg.exe と同じフォルダに置いてください。" : "";
-        NvencStatusText = "NVENC が使えるか確認中…";
         _ = ProbeAsync();
 
-        var available = await FfmpegTools.IsNvencAvailableAsync(FfmpegPath);
+        var working = await FfmpegTools.FindWorkingEncodersAsync(FfmpegPath, FfmpegTools.AppEncoders);
         if (id != _ffmpegCheckId) return;
 
-        IsNvencAvailable = available;
-        NvencStatusText = available ? "" : "このPCでは NVENC を使えません。";
+        _workingEncoders = working;
+        UpdateNvencStatus();
         Refresh();
+    }
+
+    /// <summary>Enables the NVENC check box when the GPU can encode the selected codec.</summary>
+    private void UpdateNvencStatus()
+    {
+        if (_workingEncoders is not { } working)
+        {
+            IsNvencAvailable = false;
+            NvencStatusText = File.Exists(FfmpegPath) ? "使えるエンコーダーを確認中…" : "";
+            return;
+        }
+
+        IsNvencAvailable = working.Contains(FfmpegCommandBuilder.GetVideoEncoder(SelectedCodec, useNvenc: true));
+        if (IsNvencAvailable)
+            NvencStatusText = "";
+        else if (SelectedCodec == VideoCodec.Av1 && working.Contains(FfmpegCommandBuilder.GetVideoEncoder(VideoCodec.H264, useNvenc: true)))
+            NvencStatusText = "この GPU は AV1 の NVENC に対応していないため、CPU でエンコードします（GeForce RTX 40 シリーズ以降が必要です）。";
+        else
+            NvencStatusText = "このPCでは NVENC を使えないため、CPU でエンコードします。";
     }
 
     private async Task ProbeAsync()
@@ -343,6 +398,12 @@ public sealed partial class MainViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>
+    /// ffmpeg exists and its encoders have been tested. Until then Run stays disabled, so a run never
+    /// starts on the CPU while the NVENC check is still going.
+    /// </summary>
+    private bool EncodersChecked => _workingEncoders is not null && File.Exists(FfmpegPath);
+
     /// <summary>Re-validates the form, updates the command preview and whether Run is enabled.</summary>
     private void Refresh()
     {
@@ -366,7 +427,7 @@ public sealed partial class MainViewModel : ObservableObject
             else errors.Add("FPS には 0 より大きい数（例: 30、59.94、30000/1001）を入れてください。");
         }
 
-        return new ConvertOptions
+        var template = new ConvertOptions
         {
             InputPath = "",
             OutputPath = "",
@@ -374,8 +435,21 @@ public sealed partial class MainViewModel : ObservableObject
             End = end,
             FrameRate = frameRate,
             Rotation = SelectedRotation,
+            VideoCodec = SelectedCodec,
             UseNvenc = UseNvenc && IsNvencAvailable,
         };
+
+        var codecName = SelectedCodec == VideoCodec.Av1 ? "AV1" : "H.264";
+        var encoderText = "";
+        if (_workingEncoders is { } working)
+        {
+            if (ConvertOptionsValidator.CheckEncoder(template, working) is { } encoderError) errors.Add(encoderError);
+            var encoder = FfmpegCommandBuilder.GetVideoEncoder(template.VideoCodec, template.UseNvenc);
+            encoderText = $"・エンコーダー: {encoder}（{(template.UseNvenc ? "GPU" : "CPU")}）";
+        }
+        OutputFormatText = $"出力形式: MP4（映像 {codecName} / 音声 AAC）{encoderText}";
+
+        return template;
     }
 
     private void RefreshFile(ConvertOptions template, List<string> errors)
@@ -387,7 +461,7 @@ public sealed partial class MainViewModel : ObservableObject
             ? CommandLineFormatter.Format("ffmpeg", FfmpegCommandBuilder.Build(options))
             : "";
 
-        var ready = errors.Count == 0 && _media is not null && !IsProbing && File.Exists(FfmpegPath);
+        var ready = errors.Count == 0 && _media is not null && !IsProbing && EncodersChecked;
         _runnableOptions = ready ? options : null;
 
         // Before a file is chosen the info line already says what to do; don't show errors yet.

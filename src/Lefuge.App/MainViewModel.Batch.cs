@@ -199,7 +199,7 @@ public sealed partial class MainViewModel
             }))
             : "";
 
-        var ready = errors.Count == 0 && _ffprobePath is not null && File.Exists(FfmpegPath);
+        var ready = errors.Count == 0 && _ffprobePath is not null && EncodersChecked;
         _batchTemplate = ready ? template : null;
 
         ValidationMessage = inputFolder.Length == 0 ? "" : string.Join(Environment.NewLine, errors.Distinct());

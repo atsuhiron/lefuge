@@ -126,18 +126,52 @@ public sealed class FfmpegIntegrationTests : IDisposable
         Assert.True(info.HasAudio);
     }
 
-    [Fact]
-    public async Task Nvenc_encodes_when_available()
+    /// <summary>Each codec on the CPU and the GPU; GPU cases are skipped where this PC can't use them.</summary>
+    [Theory]
+    [InlineData(VideoCodec.H264, false, "h264")]
+    [InlineData(VideoCodec.H264, true, "h264")]
+    [InlineData(VideoCodec.Av1, false, "av1")]
+    [InlineData(VideoCodec.Av1, true, "av1")]
+    public async Task Encodes_with_the_chosen_encoder(VideoCodec codec, bool nvenc, string probedCodec)
     {
-        if (_ffmpeg is null || !await FfmpegTools.IsNvencAvailableAsync(_ffmpeg)) return;
+        if (_ffmpeg is null) return;
+        var encoder = FfmpegCommandBuilder.GetVideoEncoder(codec, nvenc);
+        if (!await FfmpegTools.CanEncodeAsync(_ffmpeg, encoder))
+        {
+            Assert.True(nvenc, $"{encoder} should work with this ffmpeg"); // CPU encoders must be present
+            return;
+        }
         var source = await CreateSourceAsync(2);
-        var output = Path.Combine(_dir, "nvenc.mp4");
+        var output = Path.Combine(_dir, $"{encoder}.mp4");
+        var log = new List<string>();
 
         var result = await new FfmpegRunner(_ffmpeg).RunAsync(
-            FfmpegCommandBuilder.Build(new ConvertOptions { InputPath = source, OutputPath = output, UseNvenc = true }));
+            FfmpegCommandBuilder.Build(new ConvertOptions
+            {
+                InputPath = source, OutputPath = output, VideoCodec = codec, UseNvenc = nvenc, Rotation = Rotation.Clockwise90,
+            }),
+            log: new SyncProgress<string>(log.Add));
 
         Assert.True(result.Succeeded, result.ErrorTail);
-        Assert.Equal("h264", (await FfmpegTools.ProbeAsync(Ffprobe, output)).VideoCodec);
+        // ffmpeg names the encoder it really used: "Stream #0:0 -> #0:0 (h264 (native) -> av1 (av1_nvenc))".
+        Assert.Contains(log, line => line.Contains($"-> {probedCodec} ({encoder})"));
+        var info = await FfmpegTools.ProbeAsync(Ffprobe, output);
+        Assert.Equal(probedCodec, info.VideoCodec);
+        Assert.Equal("aac", info.AudioCodec);
+        Assert.Equal(360, info.Width);
+        Assert.Equal(640, info.Height);
+        Assert.InRange(info.Duration!.Value.TotalSeconds, 1.9, 2.15);
+    }
+
+    [Fact]
+    public async Task Finds_working_encoders()
+    {
+        if (_ffmpeg is null) return;
+
+        var working = await FfmpegTools.FindWorkingEncodersAsync(_ffmpeg, [.. FfmpegTools.AppEncoders, "no_such_encoder"]);
+
+        Assert.Contains("libx264", working);
+        Assert.DoesNotContain("no_such_encoder", working);
     }
 
     [Fact]

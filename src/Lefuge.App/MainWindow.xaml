@@ -149,10 +149,20 @@
                     <GroupBox Header="エンコード">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <CheckBox Content="NVENC（GPU）でエンコードする" IsChecked="{Binding UseNvenc}" IsEnabled="{Binding IsNvencAvailable}" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding NvencStatusText}" Style="{StaticResource Hint}" Margin="10,0,0,0" />
+                                <TextBlock Text="映像" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <RadioButton GroupName="Codec" Content="H.264" IsChecked="{Binding IsH264}" VerticalAlignment="Center"
+                                             AutomationProperties.AutomationId="H264Radio" />
+                                <RadioButton GroupName="Codec" Content="AV1" IsChecked="{Binding IsAv1}" VerticalAlignment="Center" Margin="24,0,0,0"
+                                             AutomationProperties.AutomationId="Av1Radio" />
                             </StackPanel>
-                            <TextBlock Text="出力形式: MP4（映像 H.264 / 音声 AAC）" Style="{StaticResource Hint}" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding CodecHint}" Style="{StaticResource Hint}" Margin="0,4,0,0" />
+                            <CheckBox Content="NVENC（GPU）でエンコードする" IsChecked="{Binding UseNvenc}" IsEnabled="{Binding IsNvencAvailable}"
+                                      Margin="0,8,0,0" AutomationProperties.AutomationId="NvencCheck" />
+                            <TextBlock Text="{Binding NvencStatusText}" Style="{StaticResource Hint}" Margin="20,2,0,0"
+                                       Visibility="{Binding HasNvencStatus, Converter={StaticResource BoolToVisibility}}"
+                                       AutomationProperties.AutomationId="NvencStatusText" />
+                            <TextBlock Text="{Binding OutputFormatText}" Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                       AutomationProperties.AutomationId="OutputFormatText" />
                         </StackPanel>
                     </GroupBox>
 

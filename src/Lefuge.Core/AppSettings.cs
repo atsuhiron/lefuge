@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Lefuge.Core;
 
@@ -7,6 +8,10 @@ public sealed class AppSettings
 {
     public string? FfmpegPath { get; set; }
     public bool UseNvenc { get; set; }
+
+    [JsonConverter(typeof(JsonStringEnumConverter<VideoCodec>))]
+    public VideoCodec VideoCodec { get; set; }
+
     public string? LastInputDirectory { get; set; }
 
     /// <summary>The window opens in folder (batch) mode.</summary>

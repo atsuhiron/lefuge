@@ -8,7 +8,13 @@ public enum Rotation
     Rotate180,
 }
 
-/// <summary>Everything the user chose for one conversion. Output is always MP4 (H.264 + AAC).</summary>
+public enum VideoCodec
+{
+    H264,
+    Av1,
+}
+
+/// <summary>Everything the user chose for one conversion. Output is always MP4 (H.264 or AV1 + AAC).</summary>
 public sealed record ConvertOptions
 {
     public required string InputPath { get; init; }
@@ -25,7 +31,9 @@ public sealed record ConvertOptions
 
     public Rotation Rotation { get; init; }
 
-    /// <summary>Encode with h264_nvenc instead of libx264.</summary>
+    public VideoCodec VideoCodec { get; init; }
+
+    /// <summary>Encode on the GPU (h264_nvenc / av1_nvenc) instead of the CPU (libx264 / libsvtav1).</summary>
     public bool UseNvenc { get; init; }
 
     /// <summary>Length of the output, used to turn ffmpeg's position into a percentage.</summary>

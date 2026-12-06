@@ -3,8 +3,14 @@ namespace Lefuge.Core;
 /// <summary>Turns <see cref="ConvertOptions"/> into ffmpeg arguments. Pure: no I/O.</summary>
 public static class FfmpegCommandBuilder
 {
-    // Fixed encode settings: MP4 / H.264 / AAC.
-    private const string Crf = "23";
+    /// <summary>The ffmpeg encoder used for a codec on the CPU or the GPU.</summary>
+    public static string GetVideoEncoder(VideoCodec codec, bool useNvenc) => (codec, useNvenc) switch
+    {
+        (VideoCodec.Av1, true) => "av1_nvenc",
+        (VideoCodec.Av1, false) => "libsvtav1",
+        (_, true) => "h264_nvenc",
+        _ => "libx264",
+    };
 
     public static IReadOnlyList<string> Build(ConvertOptions options)
     {
@@ -26,17 +32,27 @@ public static class FfmpegCommandBuilder
         if (filters.Count > 0)
             args.AddRange(["-vf", string.Join(",", filters)]);
 
-        if (options.UseNvenc)
-            args.AddRange(["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", Crf, "-b:v", "0"]);
-        else
-            args.AddRange(["-c:v", "libx264", "-preset", "medium", "-crf", Crf]);
-
+        var encoder = GetVideoEncoder(options.VideoCodec, options.UseNvenc);
+        args.AddRange(["-c:v", encoder]);
+        args.AddRange(GetQualityArgs(encoder));
         args.AddRange(["-pix_fmt", "yuv420p"]);
         args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
         args.AddRange(["-movflags", "+faststart"]);
         args.Add(options.OutputPath);
         return args;
     }
+
+    /// <summary>
+    /// Constant-quality settings. AV1 levels are set a little lower than H.264's because AV1 keeps more
+    /// detail at the same level: they give about the quality of libx264 CRF 23 in a smaller file.
+    /// </summary>
+    private static string[] GetQualityArgs(string encoder) => encoder switch
+    {
+        "h264_nvenc" => ["-preset", "p5", "-rc", "vbr", "-cq", "23", "-b:v", "0"],
+        "av1_nvenc" => ["-preset", "p5", "-rc", "vbr", "-cq", "32", "-b:v", "0"],
+        "libsvtav1" => ["-preset", "8", "-crf", "32"],
+        _ => ["-preset", "medium", "-crf", "23"],
+    };
 
     private static List<string> BuildVideoFilters(ConvertOptions options)
     {
