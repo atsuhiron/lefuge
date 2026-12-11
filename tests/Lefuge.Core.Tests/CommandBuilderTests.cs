@@ -95,6 +95,22 @@ public class CommandBuilderTests
     }
 
     [Theory]
+    [InlineData(VideoCodec.Av1, true, "-c:v av1_nvenc -preset p6 -rc vbr -cq 38 -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt")]
+    [InlineData(VideoCodec.H264, true, "-c:v h264_nvenc -preset p6 -rc vbr -cq 28 -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt")]
+    [InlineData(VideoCodec.Av1, false, "-c:v libsvtav1 -preset 6 -crf 38 -pix_fmt")]
+    [InlineData(VideoCodec.H264, false, "-c:v libx264 -preset slow -crf 27 -pix_fmt")]
+    public void Size_priority_uses_smaller_settings(VideoCodec codec, bool nvenc, string expected) =>
+        Assert.Contains(expected, Build(Options() with { VideoCodec = codec, UseNvenc = nvenc, PreferSmallSize = true }));
+
+    [Fact]
+    public void Size_priority_is_off_by_default()
+    {
+        var cmd = Build(Options() with { VideoCodec = VideoCodec.Av1, UseNvenc = true });
+        Assert.DoesNotContain("-multipass", cmd);
+        Assert.DoesNotContain("-cq 38", cmd);
+    }
+
+    [Theory]
     [InlineData(VideoCodec.H264, false, "libx264")]
     [InlineData(VideoCodec.H264, true, "h264_nvenc")]
     [InlineData(VideoCodec.Av1, false, "libsvtav1")]
@@ -162,12 +178,13 @@ public class ValidatorTests
         var path = Path.Combine(Path.GetTempPath(), $"lefuge-settings-{Guid.NewGuid():N}.json");
         try
         {
-            Assert.True(new AppSettings { VideoCodec = VideoCodec.Av1, UseNvenc = true }.Save(path));
+            Assert.True(new AppSettings { VideoCodec = VideoCodec.Av1, UseNvenc = true, PreferSmallSize = true }.Save(path));
             Assert.Contains("\"VideoCodec\": \"Av1\"", File.ReadAllText(path));
 
             var loaded = AppSettings.Load(path);
             Assert.Equal(VideoCodec.Av1, loaded.VideoCodec);
             Assert.True(loaded.UseNvenc);
+            Assert.True(loaded.PreferSmallSize);
         }
         finally
         {

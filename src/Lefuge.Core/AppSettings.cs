@@ -12,6 +12,8 @@ public sealed class AppSettings
     [JsonConverter(typeof(JsonStringEnumConverter<VideoCodec>))]
     public VideoCodec VideoCodec { get; set; }
 
+    public bool PreferSmallSize { get; set; }
+
     public string? LastInputDirectory { get; set; }
 
     /// <summary>The window opens in folder (batch) mode.</summary>

@@ -128,11 +128,15 @@ public sealed class FfmpegIntegrationTests : IDisposable
 
     /// <summary>Each codec on the CPU and the GPU; GPU cases are skipped where this PC can't use them.</summary>
     [Theory]
-    [InlineData(VideoCodec.H264, false, "h264")]
-    [InlineData(VideoCodec.H264, true, "h264")]
-    [InlineData(VideoCodec.Av1, false, "av1")]
-    [InlineData(VideoCodec.Av1, true, "av1")]
-    public async Task Encodes_with_the_chosen_encoder(VideoCodec codec, bool nvenc, string probedCodec)
+    [InlineData(VideoCodec.H264, false, false, "h264")]
+    [InlineData(VideoCodec.H264, true, false, "h264")]
+    [InlineData(VideoCodec.Av1, false, false, "av1")]
+    [InlineData(VideoCodec.Av1, true, false, "av1")]
+    [InlineData(VideoCodec.H264, false, true, "h264")]
+    [InlineData(VideoCodec.H264, true, true, "h264")]
+    [InlineData(VideoCodec.Av1, false, true, "av1")]
+    [InlineData(VideoCodec.Av1, true, true, "av1")]
+    public async Task Encodes_with_the_chosen_encoder(VideoCodec codec, bool nvenc, bool smallSize, string probedCodec)
     {
         if (_ffmpeg is null) return;
         var encoder = FfmpegCommandBuilder.GetVideoEncoder(codec, nvenc);
@@ -148,7 +152,8 @@ public sealed class FfmpegIntegrationTests : IDisposable
         var result = await new FfmpegRunner(_ffmpeg).RunAsync(
             FfmpegCommandBuilder.Build(new ConvertOptions
             {
-                InputPath = source, OutputPath = output, VideoCodec = codec, UseNvenc = nvenc, Rotation = Rotation.Clockwise90,
+                InputPath = source, OutputPath = output, VideoCodec = codec, UseNvenc = nvenc, PreferSmallSize = smallSize,
+                Rotation = Rotation.Clockwise90,
             }),
             log: new SyncProgress<string>(log.Add));
 
@@ -161,6 +166,35 @@ public sealed class FfmpegIntegrationTests : IDisposable
         Assert.Equal(360, info.Width);
         Assert.Equal(640, info.Height);
         Assert.InRange(info.Duration!.Value.TotalSeconds, 1.9, 2.15);
+    }
+
+    [Fact]
+    public async Task Size_priority_makes_smaller_files()
+    {
+        if (_ffmpeg is null) return;
+        var source = await CreateSourceAsync(3);
+        var working = await FfmpegTools.FindWorkingEncodersAsync(_ffmpeg, FfmpegTools.AppEncoders);
+
+        foreach (var codec in Enum.GetValues<VideoCodec>())
+        foreach (var nvenc in new[] { false, true })
+        {
+            if (!working.Contains(FfmpegCommandBuilder.GetVideoEncoder(codec, nvenc))) continue;
+            async Task<long> Encode(bool small)
+            {
+                var output = Path.Combine(_dir, $"{codec}-{nvenc}-{small}.mp4");
+                var options = new ConvertOptions
+                {
+                    InputPath = source, OutputPath = output, VideoCodec = codec, UseNvenc = nvenc, PreferSmallSize = small,
+                };
+                var result = await new FfmpegRunner(_ffmpeg).RunAsync(FfmpegCommandBuilder.Build(options));
+                Assert.True(result.Succeeded, result.ErrorTail);
+                return new FileInfo(output).Length;
+            }
+
+            var standard = await Encode(false);
+            var small = await Encode(true);
+            Assert.True(small < standard * 0.9, $"{codec} nvenc={nvenc}: {small} vs {standard} bytes");
+        }
     }
 
     [Fact]

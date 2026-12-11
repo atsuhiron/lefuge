@@ -36,6 +36,9 @@ public sealed record ConvertOptions
     /// <summary>Encode on the GPU (h264_nvenc / av1_nvenc) instead of the CPU (libx264 / libsvtav1).</summary>
     public bool UseNvenc { get; init; }
 
+    /// <summary>Lower quality a little for files about half the size (slower on the CPU).</summary>
+    public bool PreferSmallSize { get; init; }
+
     /// <summary>Length of the output, used to turn ffmpeg's position into a percentage.</summary>
     public TimeSpan? GetOutputDuration(TimeSpan? sourceDuration)
     {

@@ -46,6 +46,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settingsPath = settingsPath;
         _useNvenc = settings.UseNvenc;
         _selectedCodec = Enum.IsDefined(settings.VideoCodec) ? settings.VideoCodec : VideoCodec.H264;
+        _preferSmallSize = settings.PreferSmallSize;
         _isFolderMode = settings.IsFolderMode;
     }
 
@@ -67,6 +68,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] private bool _useNvenc;
     [ObservableProperty] private bool _isNvencAvailable;
+    [ObservableProperty] private bool _preferSmallSize;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNvencStatus))]
     private string _nvencStatusText = "";
@@ -154,6 +156,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _settings.UseNvenc = UseNvenc;
         _settings.VideoCodec = SelectedCodec;
+        _settings.PreferSmallSize = PreferSmallSize;
         _settings.IsFolderMode = IsFolderMode;
         if (File.Exists(FfmpegPath)) _settings.FfmpegPath = FfmpegPath;
         _settings.Save(_settingsPath);
@@ -174,6 +177,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnFrameRateTextChanged(string value) => Refresh();
     partial void OnSelectedRotationChanged(Rotation value) => Refresh();
     partial void OnUseNvencChanged(bool value) => Refresh();
+    partial void OnPreferSmallSizeChanged(bool value) => Refresh();
 
     partial void OnSelectedCodecChanged(VideoCodec value)
     {
@@ -437,6 +441,7 @@ public sealed partial class MainViewModel : ObservableObject
             Rotation = SelectedRotation,
             VideoCodec = SelectedCodec,
             UseNvenc = UseNvenc && IsNvencAvailable,
+            PreferSmallSize = PreferSmallSize,
         };
 
         var codecName = SelectedCodec == VideoCodec.Av1 ? "AV1" : "H.264";
@@ -445,7 +450,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (ConvertOptionsValidator.CheckEncoder(template, working) is { } encoderError) errors.Add(encoderError);
             var encoder = FfmpegCommandBuilder.GetVideoEncoder(template.VideoCodec, template.UseNvenc);
-            encoderText = $"・エンコーダー: {encoder}（{(template.UseNvenc ? "GPU" : "CPU")}）";
+            encoderText = $"・エンコーダー: {encoder}（{(template.UseNvenc ? "GPU" : "CPU")}{(template.PreferSmallSize ? "・サイズ優先" : "")}）";
         }
         OutputFormatText = $"出力形式: MP4（映像 {codecName} / 音声 AAC）{encoderText}";
 

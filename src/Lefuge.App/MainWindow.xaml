@@ -161,6 +161,10 @@
                             <TextBlock Text="{Binding NvencStatusText}" Style="{StaticResource Hint}" Margin="20,2,0,0"
                                        Visibility="{Binding HasNvencStatus, Converter={StaticResource BoolToVisibility}}"
                                        AutomationProperties.AutomationId="NvencStatusText" />
+                            <CheckBox Content="ファイルサイズを優先する" IsChecked="{Binding PreferSmallSize}" Margin="0,8,0,0"
+                                      AutomationProperties.AutomationId="PreferSmallSizeCheck" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="20,2,0,0"
+                                       Text="画質を少し下げて、ファイルをおよそ半分の大きさにします。CPU でエンコードするときは時間が長くかかります（AV1 は 2〜3 倍）。" />
                             <TextBlock Text="{Binding OutputFormatText}" Style="{StaticResource Hint}" Margin="0,6,0,0"
                                        AutomationProperties.AutomationId="OutputFormatText" />
                         </StackPanel>

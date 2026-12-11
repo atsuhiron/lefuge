@@ -34,7 +34,7 @@ public static class FfmpegCommandBuilder
 
         var encoder = GetVideoEncoder(options.VideoCodec, options.UseNvenc);
         args.AddRange(["-c:v", encoder]);
-        args.AddRange(GetQualityArgs(encoder));
+        args.AddRange(GetQualityArgs(encoder, options.PreferSmallSize));
         args.AddRange(["-pix_fmt", "yuv420p"]);
         args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
         args.AddRange(["-movflags", "+faststart"]);
@@ -43,16 +43,27 @@ public static class FfmpegCommandBuilder
     }
 
     /// <summary>
-    /// Constant-quality settings. AV1 levels are set a little lower than H.264's because AV1 keeps more
-    /// detail at the same level: they give about the quality of libx264 CRF 23 in a smaller file.
+    /// Constant-quality settings. The AV1 levels are higher numbers than H.264's because the scales
+    /// differ: AV1 at 32 gives about the quality of libx264 CRF 23 in a smaller file.
+    /// <para>
+    /// Size priority raises the level (lower quality) and spends more effort per frame: a slower preset,
+    /// and on NVENC two passes per frame plus adaptive quantization, which moves bits to where the eye
+    /// notices (flat areas, still parts). Files come out roughly half the size.
+    /// </para>
     /// </summary>
-    private static string[] GetQualityArgs(string encoder) => encoder switch
+    private static string[] GetQualityArgs(string encoder, bool preferSmallSize) => (encoder, preferSmallSize) switch
     {
-        "h264_nvenc" => ["-preset", "p5", "-rc", "vbr", "-cq", "23", "-b:v", "0"],
-        "av1_nvenc" => ["-preset", "p5", "-rc", "vbr", "-cq", "32", "-b:v", "0"],
-        "libsvtav1" => ["-preset", "8", "-crf", "32"],
-        _ => ["-preset", "medium", "-crf", "23"],
+        ("h264_nvenc", false) => ["-preset", "p5", "-rc", "vbr", "-cq", "23", "-b:v", "0"],
+        ("h264_nvenc", true) => ["-preset", "p6", "-rc", "vbr", "-cq", "28", "-b:v", "0", .. NvencSizeTuning],
+        ("av1_nvenc", false) => ["-preset", "p5", "-rc", "vbr", "-cq", "32", "-b:v", "0"],
+        ("av1_nvenc", true) => ["-preset", "p6", "-rc", "vbr", "-cq", "38", "-b:v", "0", .. NvencSizeTuning],
+        ("libsvtav1", false) => ["-preset", "8", "-crf", "32"],
+        ("libsvtav1", true) => ["-preset", "6", "-crf", "38"],
+        (_, false) => ["-preset", "medium", "-crf", "23"],
+        (_, true) => ["-preset", "slow", "-crf", "27"],
     };
+
+    private static readonly string[] NvencSizeTuning = ["-multipass", "fullres", "-spatial-aq", "1", "-temporal-aq", "1"];
 
     private static List<string> BuildVideoFilters(ConvertOptions options)
     {
