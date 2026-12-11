@@ -46,9 +46,13 @@ public static class FfmpegCommandBuilder
     /// Constant-quality settings. The AV1 levels are higher numbers than H.264's because the scales
     /// differ: AV1 at 32 gives about the quality of libx264 CRF 23 in a smaller file.
     /// <para>
-    /// Size priority raises the level (lower quality) and spends more effort per frame: a slower preset,
-    /// and on NVENC two passes per frame plus adaptive quantization, which moves bits to where the eye
-    /// notices (flat areas, still parts). Files come out roughly half the size.
+    /// Size priority raises the level (lower quality) and uses a slower preset; on NVENC it also turns on
+    /// adaptive quantization, which moves bits to where the eye notices (flat areas, still parts). Files
+    /// come out roughly half the size.
+    /// </para>
+    /// <para>
+    /// NVENC's -multipass fullres is left out on purpose: in testing it barely shrank files but slowed
+    /// encoding a lot.
     /// </para>
     /// </summary>
     private static string[] GetQualityArgs(string encoder, bool preferSmallSize) => (encoder, preferSmallSize) switch
@@ -63,7 +67,7 @@ public static class FfmpegCommandBuilder
         (_, true) => ["-preset", "slow", "-crf", "27"],
     };
 
-    private static readonly string[] NvencSizeTuning = ["-multipass", "fullres", "-spatial-aq", "1", "-temporal-aq", "1"];
+    private static readonly string[] NvencSizeTuning = ["-spatial-aq", "1", "-temporal-aq", "1"];
 
     private static List<string> BuildVideoFilters(ConvertOptions options)
     {

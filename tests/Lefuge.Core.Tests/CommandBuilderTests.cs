@@ -95,18 +95,24 @@ public class CommandBuilderTests
     }
 
     [Theory]
-    [InlineData(VideoCodec.Av1, true, "-c:v av1_nvenc -preset p6 -rc vbr -cq 38 -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt")]
-    [InlineData(VideoCodec.H264, true, "-c:v h264_nvenc -preset p6 -rc vbr -cq 28 -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt")]
+    [InlineData(VideoCodec.Av1, true, "-c:v av1_nvenc -preset p6 -rc vbr -cq 38 -b:v 0 -spatial-aq 1 -temporal-aq 1 -pix_fmt")]
+    [InlineData(VideoCodec.H264, true, "-c:v h264_nvenc -preset p6 -rc vbr -cq 28 -b:v 0 -spatial-aq 1 -temporal-aq 1 -pix_fmt")]
     [InlineData(VideoCodec.Av1, false, "-c:v libsvtav1 -preset 6 -crf 38 -pix_fmt")]
     [InlineData(VideoCodec.H264, false, "-c:v libx264 -preset slow -crf 27 -pix_fmt")]
     public void Size_priority_uses_smaller_settings(VideoCodec codec, bool nvenc, string expected) =>
         Assert.Contains(expected, Build(Options() with { VideoCodec = codec, UseNvenc = nvenc, PreferSmallSize = true }));
 
+    [Theory]
+    [InlineData(VideoCodec.Av1)]
+    [InlineData(VideoCodec.H264)]
+    public void Size_priority_skips_slow_multipass(VideoCodec codec) =>
+        Assert.DoesNotContain("-multipass", Build(Options() with { VideoCodec = codec, UseNvenc = true, PreferSmallSize = true }));
+
     [Fact]
     public void Size_priority_is_off_by_default()
     {
         var cmd = Build(Options() with { VideoCodec = VideoCodec.Av1, UseNvenc = true });
-        Assert.DoesNotContain("-multipass", cmd);
+        Assert.DoesNotContain("-spatial-aq", cmd);
         Assert.DoesNotContain("-cq 38", cmd);
     }
 
