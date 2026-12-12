@@ -233,7 +233,7 @@
                             ToolTip="変換中のファイルは最後まで仕上げて保存し、残りのファイルは変換しません。"
                             Visibility="{Binding IsBatchRunning, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="キャンセル" ToolTip="すぐに中止します。変換中のファイルは削除します。" Command="{Binding RunCancelCommand}" Margin="8,0,0,0"
-                            Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="フォルダを開く" Command="{Binding ShowInFolderCommand}" Margin="8,0,0,0"
                             Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>

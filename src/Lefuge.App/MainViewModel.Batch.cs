@@ -61,6 +61,10 @@ public sealed partial class MainViewModel
 
     public bool IsBatchRunning => IsRunning && IsFolderMode;
 
+    /// <summary>Reading the input and output folders before a batch starts; slow with many files on a NAS.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsBusy))]
+    private bool _isPreparing;
+
     public string StopAfterCurrentLabel => StopAfterCurrent ? "中止の予約を取り消す" : "今のファイルが終わったら中止";
 
     [ObservableProperty] private string _inputFolder = "";
@@ -141,28 +145,82 @@ public sealed partial class MainViewModel
 
     private void LoadBatchFiles()
     {
-        BatchItems.Clear();
         var folder = InputFolder.Trim();
         if (folder.Length == 0)
         {
+            BatchItems.Clear();
             FolderInfoText = DefaultFolderInfoText;
-            return;
-        }
-        if (!Directory.Exists(folder))
-        {
-            FolderInfoText = "";
             return;
         }
 
         try
         {
-            foreach (var file in BatchPlanner.FindInputFiles(folder)) BatchItems.Add(new BatchItem(file));
-            FolderInfoText = $".mp4 ファイル {BatchItems.Count} 個（サブフォルダの中は対象外です）";
+            ShowBatchFiles(Directory.Exists(folder) ? BatchPlanner.FindInputFiles(folder) : null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            FolderInfoText = "フォルダを読めませんでした: " + ex.Message;
+            ShowFolderError(ex);
         }
+    }
+
+    /// <summary>Fills the file list; null when the input folder doesn't exist (the validation message says so).</summary>
+    private void ShowBatchFiles(IReadOnlyList<string>? files)
+    {
+        BatchItems.Clear();
+        if (files is null)
+        {
+            FolderInfoText = "";
+            return;
+        }
+        foreach (var file in files) BatchItems.Add(new BatchItem(file));
+        FolderInfoText = $".mp4 ファイル {BatchItems.Count} 個（サブフォルダの中は対象外です）";
+    }
+
+    private void ShowFolderError(Exception ex)
+    {
+        BatchItems.Clear();
+        FolderInfoText = "フォルダを読めませんでした: " + ex.Message;
+    }
+
+    /// <summary>
+    /// Re-reads the input folder (files may have been added or removed since it was chosen) and finds
+    /// the outputs that already exist. Runs off the UI thread: with many files, especially on a NAS,
+    /// it takes long enough that Windows would mark the window as not responding.
+    /// Returns null when cancelled or the folder can't be read.
+    /// </summary>
+    private async Task<(IReadOnlyList<string>? Files, IReadOnlySet<string> ExistingOutputs)?> ScanBatchFoldersAsync(
+        string inputFolder, string outputFolder, CancellationToken token)
+    {
+        IsPreparing = true;
+        StatusText = "入力フォルダと出力フォルダを確認しています…";
+        try
+        {
+            return await Task.Run(() => ScanBatchFolders(inputFolder, outputFolder)).WaitAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "キャンセルしました。";
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowFolderError(ex);
+            StatusText = "";
+            Refresh();
+            return null;
+        }
+        finally
+        {
+            IsPreparing = false;
+        }
+    }
+
+    private static (IReadOnlyList<string>? Files, IReadOnlySet<string> ExistingOutputs) ScanBatchFolders(
+        string inputFolder, string outputFolder)
+    {
+        if (!Directory.Exists(inputFolder)) return (null, new HashSet<string>());
+        var files = BatchPlanner.FindInputFiles(inputFolder);
+        return (files, BatchPlanner.FindExistingOutputs(files, outputFolder));
     }
 
     /// <summary>Proposes "&lt;input&gt;\converted" unless the user chose their own output folder.</summary>
@@ -210,8 +268,9 @@ public sealed partial class MainViewModel
         if (_batchTemplate is not { } template || _ffprobePath is not { } ffprobe) return;
         var outputFolder = Path.GetFullPath(OutputFolder.Trim());
 
-        // Pick up files added or removed since the folder was chosen.
-        LoadBatchFiles();
+        if (await ScanBatchFoldersAsync(InputFolder.Trim(), outputFolder, token) is not var (files, existingOutputs)) return;
+        StatusText = "";
+        ShowBatchFiles(files);
         var items = BatchItems.ToList();
         if (items.Count == 0)
         {
@@ -219,12 +278,11 @@ public sealed partial class MainViewModel
             return;
         }
 
-        var existing = items.Count(i => File.Exists(BatchPlanner.GetOutputPath(i.InputPath, outputFolder)));
         var overwrite = true;
-        if (existing > 0)
+        if (existingOutputs.Count > 0)
         {
             var answer = _ui.AskYesNoCancel(
-                $"出力フォルダに同じ名前のファイルが {existing} 個あります。\n\n" +
+                $"出力フォルダに同じ名前のファイルが {existingOutputs.Count} 個あります。\n\n" +
                 "はい: 上書きする\nいいえ: それらは飛ばして、残りを変換する\nキャンセル: 変換しない");
             if (answer is not { } yes) return;
             overwrite = yes;
@@ -286,7 +344,9 @@ public sealed partial class MainViewModel
                 ProgressPercent = i * 100.0 / items.Count;
                 StatusText = prefix;
 
-                if (!overwrite && File.Exists(output))
+                // From the folder listing taken before the question: checking each file here would
+                // freeze the window again when resuming a batch with many files already converted.
+                if (!overwrite && existingOutputs.Contains(item.InputPath))
                 {
                     item.Set(BatchItemState.Skipped, "スキップ（出力フォルダに同じ名前のファイルがあります）");
                     continue;
