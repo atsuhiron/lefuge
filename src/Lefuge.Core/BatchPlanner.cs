@@ -32,6 +32,45 @@ public static class BatchPlanner
     public static string GetOutputPath(string inputFile, string outputFolder) =>
         Path.Combine(outputFolder, Path.GetFileName(inputFile));
 
+    /// <summary>
+    /// The input files whose output name is already taken by a file in <paramref name="outputFolder"/>.
+    /// The folder is listed once instead of checking every name: on a NAS each check is a network round trip.
+    /// </summary>
+    public static IReadOnlySet<string> FindExistingOutputs(IEnumerable<string> inputFiles, string outputFolder)
+    {
+        var taken = ListFileNames(outputFolder);
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var input in inputFiles)
+        {
+            var exists = taken is not null
+                ? taken.Contains(Path.GetFileName(input))
+                : File.Exists(GetOutputPath(input, outputFolder));
+            if (exists) existing.Add(input);
+        }
+        return existing;
+    }
+
+    /// <summary>The names of the files in <paramref name="folder"/>: empty when it doesn't exist, null when it can't be listed.</summary>
+    private static HashSet<string>? ListFileNames(string folder)
+    {
+        // IgnoreInaccessible would turn an unreadable folder into an empty list, hiding files that exist.
+        var options = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 };
+        try
+        {
+            return new HashSet<string>(
+                Directory.EnumerateFiles(folder, "*", options).Select(f => Path.GetFileName(f)),
+                StringComparer.OrdinalIgnoreCase);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Returns user-facing (Japanese) error messages; empty when the batch can be run.</summary>
     /// <param name="template">Cut, frame rate, rotation and encoder shared by all files; its paths are ignored.</param>
     public static IReadOnlyList<string> Validate(string inputFolder, string outputFolder, ConvertOptions template, int inputFileCount)

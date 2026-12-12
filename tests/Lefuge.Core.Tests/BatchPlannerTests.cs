@@ -56,6 +56,24 @@ public sealed class BatchPlannerTests : IDisposable
         Assert.Equal(@"D:\out\動画 1.mp4", BatchPlanner.GetOutputPath(@"C:\in\動画 1.mp4", @"D:\out"));
 
     [Fact]
+    public void FindExistingOutputs_matches_file_names_ignoring_case()
+    {
+        var inputs = new[] { "a.mp4", "b.mp4", "c.mp4", "d.mp4" }.Select(n => Touch(@"in\" + n)).ToList();
+        Touch(@"out\a.mp4");
+        Touch(@"out\B.MP4");
+        Directory.CreateDirectory(Path.Combine(_dir, @"out\c.mp4")); // only files count, as with File.Exists
+        Touch(@"out\other.mp4");
+
+        var existing = BatchPlanner.FindExistingOutputs(inputs, Path.Combine(_dir, "out"));
+
+        Assert.Equal(["a.mp4", "b.mp4"], existing.Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public void FindExistingOutputs_finds_none_when_output_folder_is_missing() =>
+        Assert.Empty(BatchPlanner.FindExistingOutputs([Touch("a.mp4")], Path.Combine(_dir, "missing")));
+
+    [Fact]
     public void Validate_accepts_separate_folders()
     {
         var output = Path.Combine(_dir, "converted"); // may not exist yet

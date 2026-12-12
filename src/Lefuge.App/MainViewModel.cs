@@ -86,7 +86,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CopyCommandCommand))]
     private string _commandPreview = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsBatchRunning))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle), nameof(IsBusy), nameof(IsBatchRunning))]
     private bool _isRunning;
 
     [ObservableProperty] private bool _isProbing;
@@ -98,7 +98,10 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ShowInFolderCommand))]
     private string? _completedOutputPath;
 
-    public bool IsIdle => !IsRunning;
+    public bool IsIdle => !IsBusy;
+
+    /// <summary>Converting, or reading the folders before a batch (shows the Cancel button).</summary>
+    public bool IsBusy => IsRunning || IsPreparing;
     public bool HasValidationMessage => ValidationMessage.Length > 0;
     public bool HasFfmpegStatus => FfmpegStatusText.Length > 0;
     public bool HasNvencStatus => NvencStatusText.Length > 0;
