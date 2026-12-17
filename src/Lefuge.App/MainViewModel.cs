@@ -47,6 +47,7 @@ public sealed partial class MainViewModel : ObservableObject
         _useNvenc = settings.UseNvenc;
         _selectedCodec = Enum.IsDefined(settings.VideoCodec) ? settings.VideoCodec : VideoCodec.H264;
         _preferSmallSize = settings.PreferSmallSize;
+        _useSourceIfNotSmaller = settings.UseSourceIfNotSmaller;
         _isFolderMode = settings.IsFolderMode;
     }
 
@@ -68,7 +69,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] private bool _useNvenc;
     [ObservableProperty] private bool _isNvencAvailable;
-    [ObservableProperty] private bool _preferSmallSize;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSourceFallbackOn))]
+    private bool _preferSmallSize;
+
+    /// <summary>Only takes effect with size priority; see <see cref="SourceFallback"/>.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsSourceFallbackOn))]
+    private bool _useSourceIfNotSmaller;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNvencStatus))]
     private string _nvencStatusText = "";
@@ -123,6 +129,26 @@ public sealed partial class MainViewModel : ObservableObject
         ? "H.264 より小さいファイルになります。再生には AV1 に対応した機器やアプリが必要です（Windows では「AV1 Video Extension」）。CPU でのエンコードは H.264 より時間がかかります。"
         : "ほとんどの機器やアプリで再生できます。";
 
+    public bool IsSourceFallbackOn => PreferSmallSize && UseSourceIfNotSmaller;
+
+    /// <summary>What happens to the converted file and the source when the source is used instead.</summary>
+    public string SourceFallbackHint
+    {
+        get
+        {
+            var action = !IsFolderMode ? "元のファイルを出力先にコピーします"
+                : SelectedDisposal switch
+                {
+                    SourceDisposal.RecycleBin => "元のファイルを出力フォルダに移します（ごみ箱には入れません）",
+                    SourceDisposal.MoveToFolder => "元のファイルを出力フォルダに移します（移動先フォルダには移しません）",
+                    SourceDisposal.Delete => "元のファイルを出力フォルダに移します（削除はしません）",
+                    _ => "元のファイルを出力フォルダにコピーします",
+                };
+            return $"変換後のファイルを削除して、{action}。映像の形式も元のファイルのままになります。" +
+                   $"カット・FPS・回転を指定したとき{(IsFolderMode ? "" : "や、元のファイルが .mp4 でないとき")}は使いません。";
+        }
+    }
+
     /// <summary>The "元のまま" radio button; the inverse of <see cref="UseCustomFrameRate"/>.</summary>
     public bool KeepFrameRate
     {
@@ -160,6 +186,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings.UseNvenc = UseNvenc;
         _settings.VideoCodec = SelectedCodec;
         _settings.PreferSmallSize = PreferSmallSize;
+        _settings.UseSourceIfNotSmaller = UseSourceIfNotSmaller;
         _settings.IsFolderMode = IsFolderMode;
         if (File.Exists(FfmpegPath)) _settings.FfmpegPath = FfmpegPath;
         _settings.Save(_settingsPath);
@@ -181,6 +208,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedRotationChanged(Rotation value) => Refresh();
     partial void OnUseNvencChanged(bool value) => Refresh();
     partial void OnPreferSmallSizeChanged(bool value) => Refresh();
+    partial void OnUseSourceIfNotSmallerChanged(bool value) => Refresh();
 
     partial void OnSelectedCodecChanged(VideoCodec value)
     {
@@ -278,7 +306,10 @@ public sealed partial class MainViewModel : ObservableObject
             else if (result.Succeeded)
             {
                 ProgressPercent = 100;
-                StatusText = $"完了しました（所要時間 {FormatElapsed(stopwatch.Elapsed)}）。";
+                var done = $"完了しました（所要時間 {FormatElapsed(stopwatch.Elapsed)}）。";
+                if (await UseSourceIfNotSmallerAsync(options, output, move: false, s => StatusText = done + s) is { } fallback)
+                    done += fallback.Note + "。";
+                StatusText = done;
                 CompletedOutputPath = output;
             }
             else
@@ -445,6 +476,7 @@ public sealed partial class MainViewModel : ObservableObject
             VideoCodec = SelectedCodec,
             UseNvenc = UseNvenc && IsNvencAvailable,
             PreferSmallSize = PreferSmallSize,
+            UseSourceIfNotSmaller = UseSourceIfNotSmaller,
         };
 
         var codecName = SelectedCodec == VideoCodec.Av1 ? "AV1" : "H.264";
@@ -509,6 +541,54 @@ public sealed partial class MainViewModel : ObservableObject
         OutputPath = suggestion;
     }
 
+    /// <summary>
+    /// <paramref name="Replaced"/>: the source now stands in place of the output. Otherwise replacing failed
+    /// and the source was left where it was.
+    /// </summary>
+    private sealed record SourceFallbackResult(bool Replaced, string Note);
+
+    /// <summary>
+    /// Size priority: when the output came out no smaller than the source, puts the source in its place,
+    /// copied, or moved when a batch would recycle, move or delete it anyway.
+    /// Null when the converted output stays (the normal case).
+    /// </summary>
+    private async Task<SourceFallbackResult?> UseSourceIfNotSmallerAsync(
+        ConvertOptions options, string output, bool move, Action<string> showProgress)
+    {
+        if (!SourceFallback.CanUseSource(options)) return null;
+        var source = options.InputPath;
+
+        long outputBytes, sourceBytes;
+        try
+        {
+            // Off the UI thread: on a NAS each call is a network round trip.
+            (outputBytes, sourceBytes) = await Task.Run(() => (new FileInfo(output).Length, new FileInfo(source).Length));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppendLog($"変換後のファイルと元のファイルの大きさを比べられませんでした: {ex.Message}");
+            return null;
+        }
+
+        if (!SourceFallback.ShouldUseSource(outputBytes, sourceBytes)) return null;
+
+        var sizes = $"元 {FormatSize(sourceBytes)} → 変換後 {FormatSize(outputBytes)}";
+        var (doing, done, failed) = move
+            ? ("出力フォルダに移しています…", "出力フォルダに移しました", "出力フォルダに移せませんでした")
+            : ("コピーしています…", "コピーしました", "コピーできませんでした");
+        showProgress($"元より小さくならなかったため、元のファイルを{doing}");
+
+        var error = await Task.Run(() => TryFileOperation(() => SourceFallback.ReplaceOutputWithSource(source, output, move)));
+        if (error is not null)
+        {
+            AppendLog($"変換後のファイルが元より小さくならなかったため（{sizes}）元のファイルを使おうとしましたが、{failed}: {source}（{error}）");
+            return new(false, $"元より小さくならなかったものの、元のファイルを{failed}（{error}）。元のファイルはそのまま残っています");
+        }
+
+        AppendLog($"変換後のファイルが元より小さくならなかったため（{sizes}）、元のファイルを{done}: {source} → {output}");
+        return new(true, $"元より小さくならなかったため、元のファイルを{done}（{sizes}）");
+    }
+
     private void OnProgress(FfmpegProgress p, TimeSpan? expected)
     {
         if (!IsRunning) return;
@@ -564,6 +644,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static string FormatElapsed(TimeSpan t) =>
         t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
+
+    /// <summary>"850 KB", "12.3 MB", "1.25 GB" (1 KB = 1024 bytes, as in Explorer).</summary>
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.00} GB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MB",
+        _ => $"{Math.Ceiling(bytes / 1024.0):0} KB",
+    };
 
     private static void TryDelete(string path)
     {

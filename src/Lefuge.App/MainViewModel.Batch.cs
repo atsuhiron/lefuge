@@ -30,7 +30,7 @@ public sealed partial class MainViewModel
     private string? _autoOutputFolder;
     private string? _autoMoveFolder;
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFileMode), nameof(IsBatchRunning))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFileMode), nameof(IsBatchRunning), nameof(SourceFallbackHint))]
     private bool _isFolderMode;
 
     /// <summary>The user asked to stop once the file being converted is finished.</summary>
@@ -41,7 +41,7 @@ public sealed partial class MainViewModel
     /// What happens to each source once its output is confirmed. Deliberately not saved in the
     /// settings, so sources are only moved or deleted when chosen in this session.
     /// </summary>
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMoveToFolder), nameof(IsDisposingSources), nameof(DisposalHint))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsMoveToFolder), nameof(IsDisposingSources), nameof(DisposalHint), nameof(SourceFallbackHint))]
     private SourceDisposal _selectedDisposal;
 
     /// <summary>Where <see cref="SourceDisposal.MoveToFolder"/> puts the sources.</summary>
@@ -292,13 +292,16 @@ public sealed partial class MainViewModel
         var disposal = SelectedDisposal;
         var moveFolder = disposal == SourceDisposal.MoveToFolder ? Path.GetFullPath(MoveFolder.Trim()) : null;
         var targets = $"入力フォルダ: {InputFolder.Trim()}\n対象: .mp4 ファイル {items.Count} 個\n\n";
+        var fallbackNote = IsSourceFallbackOn
+            ? "ただし、元より小さくならなかったファイルは、元のファイルを出力フォルダに移します。\n"
+            : "";
         var confirmation = disposal switch
         {
             SourceDisposal.RecycleBin =>
-                "変換に成功したファイルは、元のファイルをごみ箱に移します。\n\n" + targets +
+                "変換に成功したファイルは、元のファイルをごみ箱に移します。\n" + fallbackNote + "\n" + targets +
                 "出力ファイルを読み直して長さを確かめてから移します。よろしいですか？",
             SourceDisposal.Delete =>
-                "変換に成功したファイルは、元のファイルを完全に削除します。\n\n" + targets +
+                "変換に成功したファイルは、元のファイルを完全に削除します。\n" + fallbackNote + "\n" + targets +
                 "Windows のごみ箱には入りません。NAS のごみ箱機能が有効でなければ、元に戻せません。\n" +
                 "出力ファイルを読み直して長さを確かめてから削除します。よろしいですか？",
             _ => null,
@@ -397,7 +400,14 @@ public sealed partial class MainViewModel
                 else if (result.Succeeded)
                 {
                     var text = $"完了（{FormatElapsed(fileStopwatch.Elapsed)}）";
-                    if (disposal != SourceDisposal.Keep)
+                    // A source that would be recycled, moved or deleted anyway is moved into the output folder.
+                    if (await UseSourceIfNotSmallerAsync(options, output, move: disposal != SourceDisposal.Keep,
+                            s => item.StatusText = $"{text} ・ {s}") is { } fallback)
+                    {
+                        text += " ・ " + fallback.Note;
+                        item.UsedSource = fallback.Replaced;
+                    }
+                    else if (disposal != SourceDisposal.Keep)
                     {
                         item.StatusText = text + " ・ 出力を確認中…";
                         text += await DisposeSourceAsync(item, disposal, moveFolder, ffprobe, output, expected);
@@ -560,6 +570,8 @@ public sealed partial class MainViewModel
         AddCount(BatchItemState.Failed, "失敗");
         AddCount(BatchItemState.Skipped, "スキップ");
         AddCount(BatchItemState.Cancelled, "未処理");
+        if (items.Count(x => x.UsedSource) is > 0 and var used)
+            parts.Add($"元のファイルを使用 {used}");
         if (items.Count(x => x.SourceHandled) is > 0 and var handled)
         {
             parts.Add(disposal switch
