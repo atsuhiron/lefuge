@@ -25,6 +25,9 @@ public sealed partial class BatchItem(string inputPath) : ObservableObject
     /// <summary>The source file was recycled, moved or deleted after a successful conversion.</summary>
     public bool SourceHandled { get; set; }
 
+    /// <summary>The output came out no smaller than the source, so the source was put in its place.</summary>
+    public bool UsedSource { get; set; }
+
     public void Set(BatchItemState state, string text)
     {
         State = state;

@@ -39,6 +39,12 @@ public sealed record ConvertOptions
     /// <summary>Lower quality a little for files about half the size (slower on the CPU).</summary>
     public bool PreferSmallSize { get; init; }
 
+    /// <summary>
+    /// With <see cref="PreferSmallSize"/>: when the output comes out no smaller than the source, the source is
+    /// used instead (see <see cref="SourceFallback"/>). Applied after ffmpeg has finished; not an ffmpeg option.
+    /// </summary>
+    public bool UseSourceIfNotSmaller { get; init; }
+
     /// <summary>Length of the output, used to turn ffmpeg's position into a percentage.</summary>
     public TimeSpan? GetOutputDuration(TimeSpan? sourceDuration)
     {

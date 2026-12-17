@@ -13,6 +13,7 @@ public sealed class AppSettings
     public VideoCodec VideoCodec { get; set; }
 
     public bool PreferSmallSize { get; set; }
+    public bool UseSourceIfNotSmaller { get; set; }
 
     public string? LastInputDirectory { get; set; }
 

@@ -165,6 +165,12 @@
                                       AutomationProperties.AutomationId="PreferSmallSizeCheck" />
                             <TextBlock Style="{StaticResource Hint}" Margin="20,2,0,0"
                                        Text="画質を少し下げて、ファイルをおよそ半分の大きさにします。CPU でエンコードするときは時間が長くかかります（AV1 は 2〜3 倍）。" />
+                            <CheckBox Content="元のファイルより小さくならなかったときは、元のファイルをそのまま使う"
+                                      IsChecked="{Binding UseSourceIfNotSmaller}" IsEnabled="{Binding PreferSmallSize}" Margin="20,6,0,0"
+                                      AutomationProperties.AutomationId="UseSourceIfNotSmallerCheck" />
+                            <TextBlock Text="{Binding SourceFallbackHint}" Style="{StaticResource Hint}" Margin="40,2,0,0"
+                                       Visibility="{Binding IsSourceFallbackOn, Converter={StaticResource BoolToVisibility}}"
+                                       AutomationProperties.AutomationId="SourceFallbackHint" />
                             <TextBlock Text="{Binding OutputFormatText}" Style="{StaticResource Hint}" Margin="0,6,0,0"
                                        AutomationProperties.AutomationId="OutputFormatText" />
                         </StackPanel>
