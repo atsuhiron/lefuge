@@ -183,6 +183,18 @@
                         </StackPanel>
                     </GroupBox>
 
+                    <!-- Extra ffmpeg options -->
+                    <GroupBox Header="追加の ffmpeg オプション">
+                        <StackPanel>
+                            <TextBox Text="{Binding ExtraOptionsText, UpdateSourceTrigger=PropertyChanged}" FontFamily="Consolas"
+                                     AutomationProperties.AutomationId="ExtraOptionsBox" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                                       Text="このアプリにない設定を ffmpeg のオプションで書き足せます（例: -tune film -ac 1 -metadata title=&quot;旅行 2024&quot;）。出力ファイル名の直前に入ります。-vf のフィルターは、回転・FPS のフィルターのあとにつなげます。" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
+                                       Text="アプリの設定と重なるもの（-crf、-c:v、-ss など）や、互いに矛盾するもの（-an と -b:a など）はエラーになります。" />
+                        </StackPanel>
+                    </GroupBox>
+
                     <!-- Output -->
                     <GroupBox Header="出力">
                         <StackPanel>

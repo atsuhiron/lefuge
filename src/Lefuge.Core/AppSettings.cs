@@ -15,6 +15,9 @@ public sealed class AppSettings
     public bool PreferSmallSize { get; set; }
     public bool UseSourceIfNotSmaller { get; set; }
 
+    /// <summary>The extra ffmpeg options as the user typed them.</summary>
+    public string? ExtraOptions { get; set; }
+
     public string? LastInputDirectory { get; set; }
 
     /// <summary>The window opens in folder (batch) mode.</summary>

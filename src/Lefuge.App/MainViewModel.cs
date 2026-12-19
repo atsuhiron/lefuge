@@ -55,6 +55,7 @@ public sealed partial class MainViewModel : ObservableObject
         _selectedCodec = Enum.IsDefined(settings.VideoCodec) ? settings.VideoCodec : VideoCodec.H264;
         _preferSmallSize = settings.PreferSmallSize;
         _useSourceIfNotSmaller = settings.UseSourceIfNotSmaller;
+        _extraOptionsText = settings.ExtraOptions ?? "";
         _isFolderMode = settings.IsFolderMode;
     }
 
@@ -85,6 +86,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNvencStatus))]
     private string _nvencStatusText = "";
+
+    /// <summary>ffmpeg options for what the app has no setting for; see <see cref="ExtraOptions"/>.</summary>
+    [ObservableProperty] private string _extraOptionsText;
 
     /// <summary>"出力形式: MP4（映像 AV1 / 音声 AAC）・エンコーダー: av1_nvenc（GPU）"</summary>
     [ObservableProperty] private string _outputFormatText = "";
@@ -152,7 +156,7 @@ public sealed partial class MainViewModel : ObservableObject
                     _ => "元のファイルを出力フォルダにコピーします",
                 };
             return $"変換後のファイルを削除して、{action}。映像の形式も元のファイルのままになります。" +
-                   $"カット・FPS・回転を指定したとき{(IsFolderMode ? "" : "や、元のファイルが .mp4 でないとき")}は使いません。";
+                   $"カット・FPS・回転・追加の ffmpeg オプションを指定したとき{(IsFolderMode ? "" : "や、元のファイルが .mp4 でないとき")}は使いません。";
         }
     }
 
@@ -206,6 +210,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings.VideoCodec = SelectedCodec;
         _settings.PreferSmallSize = PreferSmallSize;
         _settings.UseSourceIfNotSmaller = UseSourceIfNotSmaller;
+        _settings.ExtraOptions = ExtraOptionsText;
         _settings.IsFolderMode = IsFolderMode;
         if (File.Exists(FfmpegPath)) _settings.FfmpegPath = FfmpegPath;
         _settings.Save(_settingsPath);
@@ -228,6 +233,7 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnUseNvencChanged(bool value) => Refresh();
     partial void OnPreferSmallSizeChanged(bool value) => Refresh();
     partial void OnUseSourceIfNotSmallerChanged(bool value) => Refresh();
+    partial void OnExtraOptionsTextChanged(string value) => Refresh();
 
     partial void OnSelectedCodecChanged(VideoCodec value)
     {
@@ -497,6 +503,9 @@ public sealed partial class MainViewModel : ObservableObject
             else errors.Add("FPS には 0 より大きい数（例: 30、59.94、30000/1001）を入れてください。");
         }
 
+        if (!ExtraOptions.TrySplit(ExtraOptionsText, out var extraArguments, out var splitError))
+            errors.Add(splitError!);
+
         var template = new ConvertOptions
         {
             InputPath = "",
@@ -510,9 +519,12 @@ public sealed partial class MainViewModel : ObservableObject
             UseNvenc = UseNvenc && IsNvencAvailable,
             PreferSmallSize = PreferSmallSize,
             UseSourceIfNotSmaller = UseSourceIfNotSmaller,
+            ExtraArguments = extraArguments,
         };
+        errors.AddRange(ExtraOptions.Validate(template));
 
         var codecName = SelectedCodec == VideoCodec.Av1 ? "AV1" : "H.264";
+        var audioText = ExtraOptions.RemovesAudio(extraArguments) ? "音声なし" : "音声 AAC";
         var encoderText = "";
         if (_workingEncoders is { } working)
         {
@@ -520,7 +532,7 @@ public sealed partial class MainViewModel : ObservableObject
             var encoder = FfmpegCommandBuilder.GetVideoEncoder(template.VideoCodec, template.UseNvenc);
             encoderText = $"・エンコーダー: {encoder}（{(template.UseNvenc ? "GPU" : "CPU")}{(template.PreferSmallSize ? "・サイズ優先" : "")}）";
         }
-        OutputFormatText = $"出力形式: MP4（映像 {codecName} / 音声 AAC）{encoderText}";
+        OutputFormatText = $"出力形式: MP4（映像 {codecName} / {audioText}）{encoderText}";
 
         return template;
     }
