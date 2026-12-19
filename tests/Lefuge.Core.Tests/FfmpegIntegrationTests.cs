@@ -69,6 +69,119 @@ public sealed class FfmpegIntegrationTests : IDisposable
         Assert.InRange(info.Duration!.Value.TotalSeconds, 1.9, 2.15);
     }
 
+    [Theory]
+    [InlineData("24", "30")]
+    [InlineData("24", "60")]
+    [InlineData("24000/1001", "30000/1001")]
+    [InlineData("15", "30")]
+    [InlineData("10", "30")]
+    public async Task Removes_repeated_frames(string real, string stored)
+    {
+        if (_ffmpeg is null) return;
+        var source = Path.Combine(_dir, "repeats.mp4");
+        var created = await new FfmpegRunner(_ffmpeg).RunAsync(
+        [
+            "-hide_banner", "-y",
+            "-f", "lavfi", "-i", $"testsrc2=size=640x360:rate={real}:duration=8,fps={stored}",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=8",
+            "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", source,
+        ]);
+        Assert.True(created.Succeeded, created.ErrorTail);
+        var media = await FfmpegTools.ProbeAsync(Ffprobe, source);
+        Assert.Equal(stored, media.FrameRate!.Value.ToFfmpegString());
+
+        var output = Path.Combine(_dir, "out.mp4");
+        var options = new ConvertOptions
+        {
+            InputPath = source, OutputPath = output, RemoveRepeatedFrames = true,
+            Start = TimeSpan.FromSeconds(1.1), End = TimeSpan.FromSeconds(7.1),
+        };
+        var reports = new List<double>();
+        var found = await FrameDifferenceReader.FindRepeatedFramesAsync(_ffmpeg, options, media, new SyncProgress<double>(reports.Add));
+        Assert.Equal(RepeatedFrameStatus.Found, found.Status);
+        Assert.Equal(real, found.Removal!.Rate.ToFfmpegString());
+        Assert.NotEmpty(reports);
+        Assert.All(reports, r => Assert.InRange(r, 0, 1));
+
+        var result = await new FfmpegRunner(_ffmpeg).RunAsync(
+            FfmpegCommandBuilder.Build(options with { RepeatedFrames = found.Removal }));
+        Assert.True(result.Succeeded, result.ErrorTail);
+        var info = await FfmpegTools.ProbeAsync(Ffprobe, output);
+        Assert.Equal(real, info.FrameRate!.Value.ToFfmpegString());
+        Assert.InRange(info.Duration!.Value.TotalSeconds, 5.9, 6.15);
+
+        // Nothing is left to remove.
+        var again = await FrameDifferenceReader.FindRepeatedFramesAsync(
+            _ffmpeg, new ConvertOptions { InputPath = output, OutputPath = "" }, info);
+        Assert.Equal(RepeatedFrameStatus.None, again.Status);
+    }
+
+    /// <summary>15 fps with one frame off the beat, so that ffmpeg would convert it at 30 fps.</summary>
+    [Fact]
+    public async Task Finds_the_rate_of_a_variable_frame_rate_video()
+    {
+        if (_ffmpeg is null) return;
+        var source = Path.Combine(_dir, "vfr.mp4");
+        var created = await new FfmpegRunner(_ffmpeg).RunAsync(
+        [
+            "-hide_banner", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=10,select='not(mod(n,2))+eq(n,41)'",
+            "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "ultrafast", source,
+        ]);
+        Assert.True(created.Succeeded, created.ErrorTail);
+        var media = await FfmpegTools.ProbeAsync(Ffprobe, source);
+        Assert.Equal("30", media.BaseFrameRate!.Value.ToFfmpegString());
+        Assert.InRange(media.FrameRate!.Value.Value, 15, 16);
+
+        var output = Path.Combine(_dir, "out.mp4");
+        var options = new ConvertOptions { InputPath = source, OutputPath = output };
+        var found = await FrameDifferenceReader.FindRepeatedFramesAsync(_ffmpeg, options, media);
+        Assert.Equal("15", found.Removal?.Rate.ToFfmpegString());
+
+        var result = await new FfmpegRunner(_ffmpeg).RunAsync(
+            FfmpegCommandBuilder.Build(options with { RepeatedFrames = found.Removal }));
+        Assert.True(result.Succeeded, result.ErrorTail);
+        var info = await FfmpegTools.ProbeAsync(Ffprobe, output);
+        Assert.Equal("15", info.FrameRate!.Value.ToFfmpegString());
+        Assert.InRange(info.Duration!.Value.TotalSeconds, 9.9, 10.15);
+    }
+
+    [Fact]
+    public async Task A_very_slow_fade_does_not_pass_for_a_still_picture()
+    {
+        if (_ffmpeg is null) return;
+        var source = Path.Combine(_dir, "fade.mp4");
+        var created = await new FfmpegRunner(_ffmpeg).RunAsync(
+        [
+            "-hide_banner", "-y", "-f", "lavfi", "-i", "color=c=white:size=640x360:rate=30:duration=10,fade=in:0:600",
+            "-c:v", "libx264", "-preset", "ultrafast", source,
+        ]);
+        Assert.True(created.Succeeded, created.ErrorTail);
+
+        var found = await FrameDifferenceReader.FindRepeatedFramesAsync(
+            _ffmpeg, new ConvertOptions { InputPath = source, OutputPath = "" }, await FfmpegTools.ProbeAsync(Ffprobe, source));
+
+        Assert.NotEqual(RepeatedFrameStatus.TooStill, found.Status);
+        Assert.True(found.Removal is null || found.Removal.Rate.Value >= 10, $"{found.Removal?.Rate} fps");
+    }
+
+    [Fact]
+    public async Task Search_for_repeated_frames_can_be_cancelled_and_reports_unreadable_files()
+    {
+        if (_ffmpeg is null) return;
+        var source = await CreateSourceAsync(20);
+        var media = await FfmpegTools.ProbeAsync(Ffprobe, source);
+        var options = new ConvertOptions { InputPath = source, OutputPath = "" };
+
+        using var cts = new CancellationTokenSource();
+        var cancelOnFirstReport = new SyncProgress<double>(_ => cts.Cancel());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => FrameDifferenceReader.FindRepeatedFramesAsync(_ffmpeg, options, media, cancelOnFirstReport, cts.Token));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => FrameDifferenceReader.FindRepeatedFramesAsync(
+                _ffmpeg, options with { InputPath = Path.Combine(_dir, "missing.mp4") }, media));
+    }
+
     [Fact]
     public async Task Batch_converts_each_file_under_the_same_name()
     {

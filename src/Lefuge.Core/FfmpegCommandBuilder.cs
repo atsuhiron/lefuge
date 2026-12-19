@@ -15,15 +15,7 @@ public static class FfmpegCommandBuilder
     public static IReadOnlyList<string> Build(ConvertOptions options)
     {
         var args = new List<string> { "-hide_banner", "-y" };
-
-        // Input seeking (-ss before -i) is fast and frame-accurate because we always re-encode.
-        if (options.Start is { } start && start > TimeSpan.Zero)
-            args.AddRange(["-ss", TimeCode.ToFfmpegSeconds(start)]);
-
-        args.AddRange(["-i", options.InputPath]);
-
-        if (options.End is { } end)
-            args.AddRange(["-t", TimeCode.ToFfmpegSeconds(end - (options.Start ?? TimeSpan.Zero))]);
+        args.AddRange(BuildInput(options));
 
         // First video stream, and the first audio stream if there is one.
         args.AddRange(["-map", "0:v:0", "-map", "0:a:0?"]);
@@ -39,6 +31,23 @@ public static class FfmpegCommandBuilder
         args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
         args.AddRange(["-movflags", "+faststart"]);
         args.Add(options.OutputPath);
+        return args;
+    }
+
+    /// <summary>The input file and the cut.</summary>
+    internal static List<string> BuildInput(ConvertOptions options)
+    {
+        var args = new List<string>();
+
+        // Input seeking (-ss before -i) is fast and frame-accurate because we always decode.
+        if (options.Start is { } start && start > TimeSpan.Zero)
+            args.AddRange(["-ss", TimeCode.ToFfmpegSeconds(start)]);
+
+        args.AddRange(["-i", options.InputPath]);
+
+        if (options.End is { } end)
+            args.AddRange(["-t", TimeCode.ToFfmpegSeconds(end - (options.Start ?? TimeSpan.Zero))]);
+
         return args;
     }
 
@@ -76,6 +85,8 @@ public static class FfmpegCommandBuilder
         // fps first so that rotation processes fewer frames when lowering the rate.
         if (options.FrameRate is { } rate)
             filters.Add($"fps={rate.ToFfmpegString()}");
+        else if (options.RepeatedFrames is { } repeated)
+            filters.AddRange(repeated.Filters);
 
         switch (options.Rotation)
         {

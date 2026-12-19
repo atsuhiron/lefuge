@@ -70,6 +70,16 @@ public class CommandBuilderTests
     }
 
     [Fact]
+    public void Repeated_frames_are_removed_before_rotation()
+    {
+        var options = Options() with { RemoveRepeatedFrames = true, Rotation = Rotation.Clockwise90 };
+        Assert.Contains("-vf transpose=clock ", Build(options)); // nothing found (yet)
+
+        var removal = new RepeatedFrameRemoval(new FrameRate(30, 1), [5]);
+        Assert.Contains("-vf fps=30,decimate=cycle=5,transpose=clock ", Build(options with { RepeatedFrames = removal }));
+    }
+
+    [Fact]
     public void Nvenc_uses_constant_quality()
     {
         var cmd = Build(Options() with { UseNvenc = true });

@@ -381,14 +381,27 @@ public sealed partial class MainViewModel
                     continue;
                 }
 
-                var args = FfmpegCommandBuilder.Build(options);
                 AppendLog($"=== {prefix} ===");
+                var fileStopwatch = Stopwatch.StartNew();
+                string? repeatNote;
+                try
+                {
+                    (options, repeatNote) = await FindRepeatedFramesAsync(options, media, s => item.StatusText = s, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // ffmpeg has not started writing: an existing output file is still the old one.
+                    item.Set(BatchItemState.Cancelled, "キャンセル");
+                    cancelled = true;
+                    break;
+                }
+
+                var args = FfmpegCommandBuilder.Build(options);
                 AppendLog("> " + CommandLineFormatter.Format("ffmpeg", args));
                 item.Set(BatchItemState.Running, "変換中…");
 
                 var expected = options.GetOutputDuration(media.Duration);
                 var progress = new Progress<FfmpegProgress>(p => OnBatchProgress(item, index, items.Count, prefix, p, expected));
-                var fileStopwatch = Stopwatch.StartNew();
                 var result = await runner.RunAsync(args, progress, log, token);
 
                 if (result.Cancelled)
@@ -401,8 +414,10 @@ public sealed partial class MainViewModel
                 {
                     var text = $"完了（{FormatElapsed(fileStopwatch.Elapsed)}）";
                     // A source that would be recycled, moved or deleted anyway is moved into the output folder.
-                    if (await UseSourceIfNotSmallerAsync(options, output, move: disposal != SourceDisposal.Keep,
-                            s => item.StatusText = $"{text} ・ {s}") is { } fallback)
+                    var fallback = await UseSourceIfNotSmallerAsync(options, output, move: disposal != SourceDisposal.Keep,
+                        s => item.StatusText = $"{text} ・ {s}");
+                    if (repeatNote is not null && fallback is not { Replaced: true }) text += " ・ " + repeatNote;
+                    if (fallback is not null)
                     {
                         text += " ・ " + fallback.Note;
                         item.UsedSource = fallback.Replaced;

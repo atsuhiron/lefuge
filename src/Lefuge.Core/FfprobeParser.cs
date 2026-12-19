@@ -18,7 +18,7 @@ public static class FfprobeParser
             duration = ReadSeconds(format, "duration");
 
         int? width = null, height = null, rotation = null;
-        FrameRate? frameRate = null;
+        FrameRate? frameRate = null, baseFrameRate = null;
         string? videoCodec = null, audioCodec = null;
 
         if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
@@ -31,7 +31,8 @@ public static class FfprobeParser
                     videoCodec = ReadString(stream, "codec_name") ?? "unknown";
                     width = ReadInt(stream, "width");
                     height = ReadInt(stream, "height");
-                    frameRate = ReadFrameRate(stream, "avg_frame_rate") ?? ReadFrameRate(stream, "r_frame_rate");
+                    baseFrameRate = ReadFrameRate(stream, "r_frame_rate");
+                    frameRate = ReadFrameRate(stream, "avg_frame_rate") ?? baseFrameRate;
                     rotation = ReadRotation(stream);
                     duration ??= ReadSeconds(stream, "duration");
                 }
@@ -42,7 +43,10 @@ public static class FfprobeParser
             }
         }
 
-        return new MediaInfo(duration, width, height, frameRate, videoCodec, audioCodec, rotation ?? 0);
+        return new MediaInfo(duration, width, height, frameRate, videoCodec, audioCodec, rotation ?? 0)
+        {
+            BaseFrameRate = baseFrameRate,
+        };
     }
 
     private static bool IsAttachedPicture(JsonElement stream) =>

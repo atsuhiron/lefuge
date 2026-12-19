@@ -124,15 +124,22 @@
 
                     <!-- FPS -->
                     <GroupBox Header="FPS">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton GroupName="Fps" IsChecked="{Binding KeepFrameRate}" VerticalAlignment="Center">
-                                <TextBlock>
-                                    <Run Text="元のまま" /><Run Text="{Binding SourceFrameRateText, Mode=OneWay}" />
-                                </TextBlock>
-                            </RadioButton>
-                            <RadioButton GroupName="Fps" Content="指定:" IsChecked="{Binding UseCustomFrameRate}" VerticalAlignment="Center" Margin="24,0,6,0" />
-                            <TextBox Width="90" Text="{Binding FrameRateText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding UseCustomFrameRate}" AutomationProperties.AutomationId="FpsBox" />
-                            <TextBlock Text="fps（例: 30、59.94）" Style="{StaticResource Hint}" Margin="6,0,0,0" />
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton GroupName="Fps" IsChecked="{Binding KeepFrameRate}" VerticalAlignment="Center">
+                                    <TextBlock>
+                                        <Run Text="元のまま" /><Run Text="{Binding SourceFrameRateText, Mode=OneWay}" />
+                                    </TextBlock>
+                                </RadioButton>
+                                <RadioButton GroupName="Fps" Content="指定:" IsChecked="{Binding UseCustomFrameRate}" VerticalAlignment="Center" Margin="24,0,6,0" />
+                                <TextBox Width="90" Text="{Binding FrameRateText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding UseCustomFrameRate}" AutomationProperties.AutomationId="FpsBox" />
+                                <TextBlock Text="fps（例: 30、59.94）" Style="{StaticResource Hint}" Margin="6,0,0,0" />
+                            </StackPanel>
+                            <RadioButton GroupName="Fps" Content="重複コマを除く（実際の FPS を自動で検出）" IsChecked="{Binding RemoveRepeatedFrames}" Margin="0,8,0,0"
+                                         AutomationProperties.AutomationId="RemoveRepeatedFramesRadio" />
+                            <TextBlock Style="{StaticResource Hint}" Margin="20,2,0,0"
+                                       Visibility="{Binding RemoveRepeatedFrames, Converter={StaticResource BoolToVisibility}}"
+                                       Text="24 fps の動画が 30 fps で保存されているときなどに、繰り返しのコマだけを除いて実際の FPS に戻します。変換の前に動画全体を調べるため、その分時間がかかります。重複がないときや判定できないときは、元の FPS のまま変換します。" />
                         </StackPanel>
                     </GroupBox>
 
@@ -285,6 +292,8 @@
                     <DockPanel Margin="0,6,0,0">
                         <TextBlock DockPanel.Dock="Top" Text="1 つ目のファイルの例です。他のファイルも入力と出力だけが変わります。" Style="{StaticResource Hint}" Margin="0,0,0,4"
                                    Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock DockPanel.Dock="Top" Text="重複コマを除くフィルターは、変換を始めて動画を調べたあとに加わります。実際のコマンドはログに出ます。" Style="{StaticResource Hint}" Margin="0,0,0,4"
+                                   Visibility="{Binding RemoveRepeatedFrames, Converter={StaticResource BoolToVisibility}}" />
                         <Button DockPanel.Dock="Right" Content="コピー" Command="{Binding CopyCommandCommand}" VerticalAlignment="Top" Margin="8,0,0,0" />
                         <TextBox Text="{Binding CommandPreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" />
                     </DockPanel>
