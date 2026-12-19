@@ -29,6 +29,15 @@ public sealed record ConvertOptions
     /// <summary>Target frame rate; null keeps the source frame rate.</summary>
     public FrameRate? FrameRate { get; init; }
 
+    /// <summary>Look for repeated frames (24 fps stored as 30 fps) before converting, and take them out.</summary>
+    public bool RemoveRepeatedFrames { get; init; }
+
+    /// <summary>
+    /// What that search found (see <see cref="FrameDifferenceReader"/>); null before it, or when there is
+    /// nothing to remove.
+    /// </summary>
+    public RepeatedFrameRemoval? RepeatedFrames { get; init; }
+
     public Rotation Rotation { get; init; }
 
     public VideoCodec VideoCodec { get; init; }

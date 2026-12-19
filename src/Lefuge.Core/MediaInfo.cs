@@ -11,6 +11,9 @@ public sealed record MediaInfo(
     string? AudioCodec,
     int Rotation)
 {
+    /// <summary>ffprobe's r_frame_rate: the rate the timestamps are laid out for. <see cref="FrameRate"/> is the average.</summary>
+    public FrameRate? BaseFrameRate { get; init; }
+
     public bool HasVideo => VideoCodec is not null;
     public bool HasAudio => AudioCodec is not null;
 

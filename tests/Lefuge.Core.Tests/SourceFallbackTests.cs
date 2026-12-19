@@ -30,6 +30,14 @@ public sealed class SourceFallbackTests : IDisposable
     public void Can_use_source_with_a_zero_start_and_extensions_differing_only_in_case() =>
         Assert.True(SourceFallback.CanUseSource(Options(input: @"C:\in\a.MP4") with { Start = TimeSpan.Zero }));
 
+    /// <summary>Taking out repeats doesn't change what the viewer sees.</summary>
+    [Fact]
+    public void Can_use_source_when_only_repeated_frames_were_removed() =>
+        Assert.True(SourceFallback.CanUseSource(Options() with
+        {
+            RemoveRepeatedFrames = true, RepeatedFrames = new RepeatedFrameRemoval(new FrameRate(30, 1), [5]),
+        }));
+
     [Fact]
     public void Cannot_use_source_without_size_priority_or_the_option()
     {

@@ -19,6 +19,13 @@ public sealed record RotationOption(Rotation Value, string Label)
     ];
 }
 
+public enum FrameRateMode
+{
+    Keep,
+    Custom,
+    RemoveRepeats,
+}
+
 public sealed partial class MainViewModel : ObservableObject
 {
     private const string DefaultMediaInfoText = "動画ファイルを選ぶか、このウィンドウにドラッグ＆ドロップしてください。";
@@ -58,8 +65,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _startText = "";
     [ObservableProperty] private string _endText = "";
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(KeepFrameRate))]
-    private bool _useCustomFrameRate;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(KeepFrameRate), nameof(UseCustomFrameRate), nameof(RemoveRepeatedFrames))]
+    private FrameRateMode _selectedFrameRateMode;
 
     [ObservableProperty] private string _frameRateText = "30";
     [ObservableProperty] private string _sourceFrameRateText = "";
@@ -149,11 +156,23 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>The "元のまま" radio button; the inverse of <see cref="UseCustomFrameRate"/>.</summary>
+    /// <summary>The FPS radio buttons.</summary>
     public bool KeepFrameRate
     {
-        get => !UseCustomFrameRate;
-        set => UseCustomFrameRate = !value;
+        get => SelectedFrameRateMode == FrameRateMode.Keep;
+        set { if (value) SelectedFrameRateMode = FrameRateMode.Keep; }
+    }
+
+    public bool UseCustomFrameRate
+    {
+        get => SelectedFrameRateMode == FrameRateMode.Custom;
+        set { if (value) SelectedFrameRateMode = FrameRateMode.Custom; }
+    }
+
+    public bool RemoveRepeatedFrames
+    {
+        get => SelectedFrameRateMode == FrameRateMode.RemoveRepeats;
+        set { if (value) SelectedFrameRateMode = FrameRateMode.RemoveRepeats; }
     }
 
     /// <summary>Called once the window is shown.</summary>
@@ -203,7 +222,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnStartTextChanged(string value) => Refresh();
     partial void OnEndTextChanged(string value) => Refresh();
-    partial void OnUseCustomFrameRateChanged(bool value) => Refresh();
+    partial void OnSelectedFrameRateModeChanged(FrameRateMode value) => Refresh();
     partial void OnFrameRateTextChanged(string value) => Refresh();
     partial void OnSelectedRotationChanged(Rotation value) => Refresh();
     partial void OnUseNvencChanged(bool value) => Refresh();
@@ -263,7 +282,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task RunFileAsync(CancellationToken token)
     {
-        if (_runnableOptions is not { } options) return;
+        if (_runnableOptions is not { } options || _media is not { } media) return;
 
         var output = Path.GetFullPath(options.OutputPath);
         if (File.Exists(output) && !_ui.Confirm($"次のファイルは既にあります。上書きしますか？\n\n{output}"))
@@ -285,17 +304,29 @@ public sealed partial class MainViewModel : ObservableObject
         StatusText = "変換を開始しています…";
         _log.Clear();
         LogText = "";
-        AppendLog("> " + CommandPreview);
 
-        var expected = options.GetOutputDuration(_media?.Duration);
+        var expected = options.GetOutputDuration(media.Duration);
         var stopwatch = Stopwatch.StartNew();
         var progress = new Progress<FfmpegProgress>(p => OnProgress(p, expected));
         var log = new Progress<string>(AppendLog);
 
         try
         {
-            var result = await new FfmpegRunner(FfmpegPath)
-                .RunAsync(FfmpegCommandBuilder.Build(options), progress, log, token);
+            string? repeatNote;
+            try
+            {
+                (options, repeatNote) = await FindRepeatedFramesAsync(options, media, s => StatusText = s, token);
+            }
+            catch (OperationCanceledException)
+            {
+                // ffmpeg has not started writing: an existing output file is still the old one.
+                StatusText = "キャンセルしました。";
+                return;
+            }
+
+            var args = FfmpegCommandBuilder.Build(options);
+            AppendLog("> " + CommandLineFormatter.Format("ffmpeg", args));
+            var result = await new FfmpegRunner(FfmpegPath).RunAsync(args, progress, log, token);
 
             if (result.Cancelled)
             {
@@ -307,8 +338,9 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 ProgressPercent = 100;
                 var done = $"完了しました（所要時間 {FormatElapsed(stopwatch.Elapsed)}）。";
-                if (await UseSourceIfNotSmallerAsync(options, output, move: false, s => StatusText = done + s) is { } fallback)
-                    done += fallback.Note + "。";
+                var fallback = await UseSourceIfNotSmallerAsync(options, output, move: false, s => StatusText = done + s);
+                if (repeatNote is not null && fallback is not { Replaced: true }) done += repeatNote + "。";
+                if (fallback is not null) done += fallback.Note + "。";
                 StatusText = done;
                 CompletedOutputPath = output;
             }
@@ -459,7 +491,7 @@ public sealed partial class MainViewModel : ObservableObject
         var end = ParseTime(EndText, "終了時刻", errors);
 
         FrameRate? frameRate = null;
-        if (UseCustomFrameRate)
+        if (SelectedFrameRateMode == FrameRateMode.Custom)
         {
             if (FrameRate.TryParse(FrameRateText, out var rate)) frameRate = rate;
             else errors.Add("FPS には 0 より大きい数（例: 30、59.94、30000/1001）を入れてください。");
@@ -472,6 +504,7 @@ public sealed partial class MainViewModel : ObservableObject
             Start = start,
             End = end,
             FrameRate = frameRate,
+            RemoveRepeatedFrames = SelectedFrameRateMode == FrameRateMode.RemoveRepeats,
             Rotation = SelectedRotation,
             VideoCodec = SelectedCodec,
             UseNvenc = UseNvenc && IsNvencAvailable,
@@ -539,6 +572,52 @@ public sealed partial class MainViewModel : ObservableObject
         if (suggestion is null) return;
         _autoOutputPath = suggestion;
         OutputPath = suggestion;
+    }
+
+    /// <summary>
+    /// When the user asked for it, looks for repeated frames and returns the options that take them out, with a
+    /// note on the result for the status. A video that can't be checked is converted at its own frame rate.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">Cancelled; nothing has been written.</exception>
+    private async Task<(ConvertOptions Options, string? Note)> FindRepeatedFramesAsync(
+        ConvertOptions options, MediaInfo media, Action<string> showProgress, CancellationToken token)
+    {
+        if (!options.RemoveRepeatedFrames) return (options, null);
+
+        const string doing = "重複コマを調べています…";
+        showProgress(doing);
+        var isSearching = true;
+        var progress = new Progress<double>(f =>
+        {
+            // Progress reports are posted; ignore ones that arrive after the search.
+            if (isSearching) showProgress($"{doing} {f * 100:0}%");
+        });
+
+        RepeatedFrameResult result;
+        try
+        {
+            result = await FrameDifferenceReader.FindRepeatedFramesAsync(FfmpegPath, options, media, progress, token);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            AppendLog($"重複コマを調べられませんでした: {ex.Message}");
+            return (options, "重複コマを調べられなかったため、FPS は元のままです");
+        }
+        finally
+        {
+            isSearching = false;
+        }
+
+        var note = result switch
+        {
+            { Removal: { } removal } when media.FrameRate is { } average && Math.Abs(average.Value / removal.StoredRate.Value - 1) > 0.01 =>
+                $"コマの間隔が一定でない動画を {removal.Rate} fps にそろえました",
+            { Removal: { } removal } => $"重複コマを除きました（{removal.StoredRate} → {removal.Rate} fps）",
+            { Status: RepeatedFrameStatus.TooStill } => "動きが少なく判定できないため、FPS は元のままです",
+            { Status: RepeatedFrameStatus.UnknownRate } => "フレームレートを読み取れないため、FPS は変えていません",
+            _ => "除ける重複コマがないため、FPS は元のままです",
+        };
+        return (options with { RepeatedFrames = result.Removal }, note);
     }
 
     /// <summary>

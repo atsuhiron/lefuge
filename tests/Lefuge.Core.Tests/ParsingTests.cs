@@ -121,6 +121,7 @@ public class FfprobeParserTests
         Assert.Equal("aac", info.AudioCodec);
         Assert.Equal(12.345, info.Duration!.Value.TotalSeconds, 3);
         Assert.Equal("30000/1001", info.FrameRate!.Value.ToFfmpegString());
+        Assert.Equal("30", info.BaseFrameRate!.Value.ToFfmpegString());
         Assert.Equal(90, info.Rotation);
         Assert.Equal(1080, info.DisplayWidth);
         Assert.Equal(1920, info.DisplayHeight);
