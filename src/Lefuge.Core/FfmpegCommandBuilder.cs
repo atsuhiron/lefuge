@@ -12,15 +12,39 @@ public static class FfmpegCommandBuilder
         _ => "libx264",
     };
 
+    /// <summary>
+    /// The app's arguments, then <see cref="ConvertOptions.ExtraArguments"/>, then the output file. A video filter
+    /// among the extra options is joined to the end of the app's filters (ffmpeg takes only one -vf), and -an
+    /// leaves out the app's audio. Whether the extra options can be used is <see cref="ExtraOptions.Validate"/>'s
+    /// business: here they are put in as written.
+    /// </summary>
     public static IReadOnlyList<string> Build(ConvertOptions options)
+    {
+        var extra = ExtraOptions.Parse(options.ExtraArguments);
+        // Like ffmpeg, the last -vf counts; writing two different ones is an error anyway.
+        var videoFilter = extra.LastOrDefault(o => o.IsVideoFilter);
+
+        var args = BuildOwnArguments(options, videoFilter?.Value, withoutAudio: extra.Any(o => o is { Option: "an" }));
+        foreach (var option in extra.Where(o => !o.IsVideoFilter))
+            args.AddRange(option.Arguments);
+        args.Add(options.OutputPath);
+        return args;
+    }
+
+    /// <summary>Everything before the output file except the extra options.</summary>
+    /// <param name="extraVideoFilter">The user's video filter, applied after the app's.</param>
+    /// <param name="withoutAudio">The user asked for no audio (-an).</param>
+    internal static List<string> BuildOwnArguments(ConvertOptions options, string? extraVideoFilter = null, bool withoutAudio = false)
     {
         var args = new List<string> { "-hide_banner", "-y" };
         args.AddRange(BuildInput(options));
 
         // First video stream, and the first audio stream if there is one.
-        args.AddRange(["-map", "0:v:0", "-map", "0:a:0?"]);
+        args.AddRange(["-map", "0:v:0"]);
+        if (!withoutAudio) args.AddRange(["-map", "0:a:0?"]);
 
         var filters = BuildVideoFilters(options);
+        if (!string.IsNullOrEmpty(extraVideoFilter)) filters.Add(extraVideoFilter);
         if (filters.Count > 0)
             args.AddRange(["-vf", string.Join(",", filters)]);
 
@@ -28,9 +52,8 @@ public static class FfmpegCommandBuilder
         args.AddRange(["-c:v", encoder]);
         args.AddRange(GetQualityArgs(encoder, options.PreferSmallSize));
         args.AddRange(["-pix_fmt", "yuv420p"]);
-        args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
+        if (!withoutAudio) args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
         args.AddRange(["-movflags", "+faststart"]);
-        args.Add(options.OutputPath);
         return args;
     }
 

@@ -10,10 +10,11 @@ public static class SourceFallback
 
     /// <summary>
     /// The source can stand in for the output: size priority with <see cref="ConvertOptions.UseSourceIfNotSmaller"/>,
-    /// nothing that changes the content (cut, frame rate, rotation), and the same file type as the output.
+    /// nothing that changes the content (cut, frame rate, rotation, or extra ffmpeg options, which may scale, drop
+    /// the audio…), and the same file type as the output.
     /// </summary>
     public static bool CanUseSource(ConvertOptions options) =>
-        options is { PreferSmallSize: true, UseSourceIfNotSmaller: true, End: null, FrameRate: null, Rotation: Rotation.None }
+        options is { PreferSmallSize: true, UseSourceIfNotSmaller: true, End: null, FrameRate: null, Rotation: Rotation.None, ExtraArguments.Count: 0 }
         && (options.Start is not { } start || start <= TimeSpan.Zero)
         && string.Equals(Path.GetExtension(options.InputPath), Path.GetExtension(options.OutputPath), StringComparison.OrdinalIgnoreCase);
 

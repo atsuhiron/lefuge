@@ -225,6 +225,30 @@ public sealed class FfmpegIntegrationTests : IDisposable
         Assert.Equal(640, shortInfo.Width);
     }
 
+    /// <summary>The user's -vf runs after the app's rotation, and -an leaves the audio out without ffmpeg failing.</summary>
+    [Fact]
+    public async Task Extra_options_are_applied()
+    {
+        if (_ffmpeg is null) return;
+        var source = await CreateSourceAsync(2);
+        var output = Path.Combine(_dir, "追加.mp4");
+
+        Assert.True(ExtraOptions.TrySplit("""-vf "scale=180:-2" -an -tune fastdecode -metadata title="旅行 2024" """, out var extra, out _));
+        var options = new ConvertOptions
+        {
+            InputPath = source, OutputPath = output, Rotation = Rotation.Clockwise90, ExtraArguments = extra,
+        };
+        Assert.Empty(ExtraOptions.Validate(options));
+
+        var result = await new FfmpegRunner(_ffmpeg).RunAsync(FfmpegCommandBuilder.Build(options));
+        Assert.True(result.Succeeded, result.ErrorTail);
+
+        var info = await FfmpegTools.ProbeAsync(Ffprobe, output);
+        Assert.False(info.HasAudio);
+        Assert.Equal(180, info.Width); // 360 wide after the rotation, then scaled
+        Assert.Equal(320, info.Height);
+    }
+
     [Fact]
     public async Task Probe_reads_source()
     {

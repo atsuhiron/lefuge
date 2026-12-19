@@ -54,6 +54,12 @@ public sealed record ConvertOptions
     /// </summary>
     public bool UseSourceIfNotSmaller { get; init; }
 
+    /// <summary>
+    /// ffmpeg output options for what the app has no setting for, split into arguments ("-tune", "film").
+    /// Checked by <see cref="ExtraOptions.Validate"/>; put just before the output file.
+    /// </summary>
+    public IReadOnlyList<string> ExtraArguments { get; init; } = [];
+
     /// <summary>Length of the output, used to turn ffmpeg's position into a percentage.</summary>
     public TimeSpan? GetOutputDuration(TimeSpan? sourceDuration)
     {
