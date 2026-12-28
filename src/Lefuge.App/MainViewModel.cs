@@ -29,12 +29,14 @@ public enum FrameRateMode
 public sealed partial class MainViewModel : ObservableObject
 {
     private const string DefaultMediaInfoText = "動画ファイルを選ぶか、このウィンドウにドラッグ＆ドロップしてください。";
-    private const int MaxLogLength = 200_000;
+    private const int MaxLogLength = 400_000;
+    private static readonly TimeSpan LogUpdateInterval = TimeSpan.FromMilliseconds(200);
 
     private readonly IUiService _ui;
     private readonly AppSettings _settings;
     private readonly string _settingsPath;
     private readonly StringBuilder _log = new();
+    private bool _isLogUpdatePending;
 
     private MediaInfo? _media;
     private string? _ffprobePath;
@@ -109,7 +111,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isProbing;
     [ObservableProperty] private double _progressPercent;
     [ObservableProperty] private string _statusText = "";
-    [ObservableProperty] private string _logText = "";
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ClearLogCommand))]
+    private string _logText = "";
+
     [ObservableProperty] private bool _isLogExpanded;
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ShowInFolderCommand))]
@@ -273,6 +277,16 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool HasCommandPreview() => CommandPreview.Length > 0;
 
+    /// <summary>Also available while converting; lines that arrive later go into the emptied log.</summary>
+    [RelayCommand(CanExecute = nameof(HasLog))]
+    private void ClearLog()
+    {
+        _log.Clear();
+        LogText = "";
+    }
+
+    private bool HasLog() => LogText.Length > 0;
+
     [RelayCommand(CanExecute = nameof(HasCompletedOutput))]
     private void ShowInFolder()
     {
@@ -308,8 +322,7 @@ public sealed partial class MainViewModel : ObservableObject
         CompletedOutputPath = null;
         ProgressPercent = 0;
         StatusText = "変換を開始しています…";
-        _log.Clear();
-        LogText = "";
+        ClearLog();
 
         var expected = options.GetOutputDuration(media.Duration);
         var stopwatch = Stopwatch.StartNew();
@@ -718,6 +731,18 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _log.AppendLine(line);
         if (_log.Length > MaxLogLength) _log.Remove(0, _log.Length - MaxLogLength);
+        if (!_isLogUpdatePending) _ = UpdateLogTextAsync();
+    }
+
+    /// <summary>
+    /// Shows the log after a short wait, together with the lines that arrive meanwhile. Showing it again for
+    /// every line would keep the window from responding when ffmpeg writes a lot of them.
+    /// </summary>
+    private async Task UpdateLogTextAsync()
+    {
+        _isLogUpdatePending = true;
+        await Task.Delay(LogUpdateInterval);
+        _isLogUpdatePending = false;
         LogText = _log.ToString();
     }
 
