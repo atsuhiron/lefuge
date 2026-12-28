@@ -315,8 +315,7 @@ public sealed partial class MainViewModel
         IsRunning = true;
         CompletedOutputPath = null;
         ProgressPercent = 0;
-        _log.Clear();
-        LogText = "";
+        ClearLog();
 
         var stopwatch = Stopwatch.StartNew();
         var runner = new FfmpegRunner(FfmpegPath);

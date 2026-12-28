@@ -312,10 +312,14 @@
                 </Expander>
 
                 <Expander Header="ログ" IsExpanded="{Binding IsLogExpanded}">
-                    <TextBox x:Name="LogBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" Height="220" Margin="0,6,0,0"
-                             FontFamily="Consolas" VerticalContentAlignment="Top" TextWrapping="NoWrap"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                             TextChanged="LogBox_TextChanged" />
+                    <DockPanel Margin="0,6,0,0">
+                        <Button DockPanel.Dock="Right" Content="クリア" Command="{Binding ClearLogCommand}" VerticalAlignment="Top" Margin="8,0,0,0"
+                                ToolTip="ログの表示を消します。" AutomationProperties.AutomationId="ClearLogButton" />
+                        <TextBox x:Name="LogBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" Height="220"
+                                 FontFamily="Consolas" VerticalContentAlignment="Top" TextWrapping="NoWrap"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                 TextChanged="LogBox_TextChanged" />
+                    </DockPanel>
                 </Expander>
             </StackPanel>
         </ScrollViewer>
